@@ -39,6 +39,9 @@ data class VideoEntity(
     @ColumnInfo(defaultValue = "0") val wasLive: Boolean = false,
     /** Width / height of the video (below 1 is vertical); null until fetched. */
     val aspect: Float? = null,
+    /** Where to pick up next time; null means start from the beginning. */
+    val resumeSec: Float? = null,
+    val lastPlayedAt: Long? = null,
 ) {
     val isVertical get() = aspect?.let { it < 1f } == true
     val inTricks get() = (userKind ?: kind) == Classifier.TUTORIAL
@@ -130,6 +133,8 @@ interface YoyoDao {
     @Query("UPDATE videos SET kind = :kind, durationSec = :durationSec, wasLive = :wasLive, aspect = :aspect WHERE id = :id")
     suspend fun setKind(id: String, kind: String, durationSec: Int?, wasLive: Boolean, aspect: Float?)
     @Query("UPDATE videos SET aspect = :aspect WHERE id = :id") suspend fun setAspect(id: String, aspect: Float)
+    @Query("UPDATE videos SET resumeSec = :resumeSec, lastPlayedAt = :at WHERE id = :id")
+    suspend fun setResume(id: String, resumeSec: Float?, at: Long)
     @Query("UPDATE videos SET userKind = :userKind WHERE id = :id") suspend fun setUserKind(id: String, userKind: String?)
     @Query("SELECT id, title, durationSec, wasLive, kind FROM videos WHERE kind IS NOT NULL")
     suspend fun classified(): List<StoredClassification>
@@ -145,8 +150,8 @@ interface YoyoDao {
 
 @Database(
     entities = [ChannelEntity::class, VideoEntity::class, SegmentEntity::class],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    version = 4,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 abstract class YoyoDb : RoomDatabase() {
     abstract fun dao(): YoyoDao

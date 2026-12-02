@@ -88,6 +88,17 @@ class Repository(
         }
     }
 
+    /**
+     * Remembers where the user left a video. Runs in the app scope so it completes even as
+     * the player screen is torn down. Near the start or end counts as "start from the top".
+     */
+    fun rememberPosition(id: String, sec: Float, durationSec: Float) {
+        val resume = sec.takeIf {
+            durationSec >= RESUME_MIN_VIDEO_SEC && it >= RESUME_MIN_SEC && it <= durationSec - RESUME_END_MARGIN_SEC
+        }
+        scope.launch { dao.setResume(id, resume, System.currentTimeMillis()) }
+    }
+
     /** Move a video into or out of the Tricks view. Pass null to go back to the automatic choice. */
     suspend fun setInTricks(id: String, inTricks: Boolean?) = dao.setUserKind(
         id, inTricks?.let { if (it) Classifier.TUTORIAL else Classifier.OTHER },
@@ -331,6 +342,10 @@ class Repository(
     private companion object {
         const val TAG = "Repository"
         const val PREF_CLASSIFIER_VERSION = "classifier_version"
+        /** Short videos (most Shorts) always start from the top. */
+        const val RESUME_MIN_VIDEO_SEC = 90f
+        const val RESUME_MIN_SEC = 10f
+        const val RESUME_END_MARGIN_SEC = 15f
         const val ORIGIN_BUILTIN = "builtin"
         const val ORIGIN_USER = "user"
     }

@@ -16,6 +16,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,8 +54,14 @@ fun PlayerScreen(repo: Repository, videoId: String, onBack: () -> Unit) {
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     var aspect by remember { mutableStateOf<Float?>(null) }
     var autoFullscreenDone by rememberSaveable { mutableStateOf(false) }
+    var resumedAt by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(videoId) {
         video = repo.video(videoId)
+        // Pick up where the user left off. If the player isn't ready yet, onReady loads the
+        // video at ctrl.time; if it is, this seeks.
+        video?.resumeSec?.let { r ->
+            if (ctrl.time < 1f) { ctrl.seek(r); resumedAt = r }
+        }
         aspect = repo.videoAspect(videoId)
         // Vertical videos open in fullscreen portrait by default (once per visit).
         if (!autoFullscreenDone) {
@@ -73,6 +81,14 @@ fun PlayerScreen(repo: Repository, videoId: String, onBack: () -> Unit) {
             key(hideOverlay) { YouTubePlayer(videoId, ctrl, hideOverlay, modifier) }
         }
     }
+
+    // Save the position when leaving the player or when the app goes to the background.
+    val savePosition = { if (ctrl.duration > 0f) repo.rememberPosition(videoId, ctrl.time, ctrl.duration) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { savePosition() }
+    DisposableEffect(videoId) { onDispose { savePosition() } }
+    // The "Resumed at" note stays until the user moves on: hiding it on a timer shifted the
+    // Revolution button up under a finger that was reaching for it.
+    LaunchedEffect(ctrl.step) { if (ctrl.step != RevolutionStep.Off) resumedAt = null }
 
     // Keep the screen on for a whole practice session while a loop runs.
     val hostView = LocalView.current
@@ -129,6 +145,12 @@ fun PlayerScreen(repo: Repository, videoId: String, onBack: () -> Unit) {
         Column(Modifier.padding(pad).fillMaxSize()) {
             player(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
             Transport(ctrl, onFullscreen = { fullscreen = true })
+            resumedAt?.let { r ->
+                Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Resumed at ${fmt(r)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { ctrl.seek(0f); resumedAt = null }) { Text("Start over") }
+                }
+            }
             RevolutionPanel(ctrl, onSave = { showSave = true })
             HorizontalDivider()
             Text("Sections", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(12.dp, 8.dp))

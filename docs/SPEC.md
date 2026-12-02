@@ -87,7 +87,7 @@ The repository pulls video lists from the Data API into Room. The player screen 
 | Table | Key fields | Notes |
 | --- | --- | --- |
 | channels | id, title, thumbnailUrl, uploadsPlaylistId, handle, origin, backfillToken, backfillDone, lastSyncedAt | One row per selected channel. `origin` is built-in or user; `handle` links a row to its built-in entry. `backfillToken`/`backfillDone` let a first import resume |
-| videos | id, channelId, title, publishedAt, thumbnailUrl, favorite, kind, userKind, durationSec, wasLive, aspect | Deleted with their channel. `kind` is the automatic tutorial/other tag; `userKind` is the user's override and is never touched by sync. Descriptions are parsed for chapters during sync and never stored; thumbnails use the 320×180 size |
+| videos | id, channelId, title, publishedAt, thumbnailUrl, favorite, kind, userKind, durationSec, wasLive, aspect, resumeSec, lastPlayedAt | Deleted with their channel. `kind` is the automatic tutorial/other tag; `userKind` is the user's override and is never touched by sync. Descriptions are parsed for chapters during sync and never stored; thumbnails use the 320×180 size |
 | segments | id, videoId, label, startSec, endSec, source, elementId | `source` is chapter or user; a null `endSec` runs to the end of the video; `elementId` is reserved for the trick database |
 | tricks | id, name, aliases | Canonical trick names; aliases help match titles. Later sourced from the trick database |
 | video_tricks | videoId, trickId, source | `source` is auto or manual; manual links survive a re-sync |
@@ -96,7 +96,7 @@ The repository pulls video lists from the Data API into Room. The player screen 
 
 **Packages:** `data/` (API client, database, chapter parser, repository) and `ui/` (library and player screens). For now an application-level object hands out the repository instead of a dependency-injection framework.
 
-> Not yet in code: `tricks`, `video_tricks`. The schema is at version 3 (Room auto-migrations from 1); schemas are exported to `app/schemas/`. The database file is still named `yoyo.db`, and `android:allowBackup` is unset (defaults to true, so Android Auto Backup can copy the database to Google Drive).
+> Not yet in code: `tricks`, `video_tricks`. The schema is at version 4 (Room auto-migrations from 1); schemas are exported to `app/schemas/`. The database file is still named `yoyo.db`, and `android:allowBackup` is unset (defaults to true, so Android Auto Backup can copy the database to Google Drive).
 
 ## Key decisions
 
@@ -147,7 +147,7 @@ Exit: the APK installs, the built-in channels import, and a video plays.
 - [x] Build the guided Revolution flow: A, then B, then speed (#1), with 0.75×. Measured: a 3.0 s loop at 0.5× takes four taps and held for 60 s (10 jumps, overshoot median 34 ms, max 100 ms)
 - [x] Fullscreen practice mode (F9): landscape, plus full-screen portrait as the default for vertically recorded videos
 - [x] Keep the screen on while looping
-- [ ] Remember the last position in each video
+- [x] Remember the last position in each video (saved on leaving the player or backgrounding the app; not for videos under 90 s, or within 10 s of the start or 15 s of the end)
 
 Exit: Revolution mode sets up a 3-second loop at 0.5× in a few taps, and it repeats cleanly for a full practice session.
 
