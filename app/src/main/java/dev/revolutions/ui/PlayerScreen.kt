@@ -69,6 +69,11 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
     val context = LocalContext.current
     var hideOverlay by remember { mutableStateOf(YouTubeOverlayHack.isEnabled(context)) }
     var mirror by remember { mutableStateOf(context.getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_MIRROR, false)) }
+    var showMirrorNotice by remember { mutableStateOf(false) }
+    fun setMirror(on: Boolean) {
+        mirror = on
+        context.getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_MIRROR, on) }
+    }
     var aspect by remember { mutableStateOf<Float?>(null) }
     /** Until the shape is known the layout (and orientation) can't be picked. */
     var shapeKnown by remember { mutableStateOf(false) }
@@ -141,8 +146,10 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
             },
             mirror = mirror,
             onToggleMirror = {
-                mirror = !mirror
-                context.getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_MIRROR, mirror) }
+                val prefs = context.getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE)
+                // Turning it on explains the known problems first, unless the user opted out.
+                if (!mirror && !prefs.getBoolean(KEY_MIRROR_NOTICE_SEEN, false)) showMirrorNotice = true
+                else setMirror(!mirror)
             },
         )
     }
@@ -203,6 +210,17 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
                 onRetry = { ctrl.error = null; ctrl.player?.loadVideo(videoId, ctrl.time) },
             )
         }
+    }
+
+    if (showMirrorNotice) {
+        MirrorNotice(
+            onConfirm = { dontShowAgain ->
+                showMirrorNotice = false
+                if (dontShowAgain) context.getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_MIRROR_NOTICE_SEEN, true) }
+                setMirror(true)
+            },
+            onDismiss = { showMirrorNotice = false },
+        )
     }
 
     if (showSave) {
@@ -274,6 +292,7 @@ private fun YouTubePlayer(videoId: String, ctrl: LoopController, hideOverlay: Bo
 private const val TAG = "Player"
 private const val PLAYER_PREFS = "player"
 private const val KEY_MIRROR = "mirror_video"
+private const val KEY_MIRROR_NOTICE_SEEN = "mirror_notice_seen"
 
 
 /**
@@ -508,4 +527,38 @@ private fun PlaybackError(error: PlayerConstants.PlayerError, onOpenInYouTube: (
             if (canRetry) TextButton(onClick = onRetry) { Text("Try again") }
         }
     }
+}
+
+/** Shown before mirroring is turned on: what flips along with the video. */
+@Composable
+private fun MirrorNotice(onConfirm: (dontShowAgain: Boolean) -> Unit, onDismiss: () -> Unit) {
+    var dontShowAgain by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Mirror video") },
+        text = {
+            Column {
+                // The notes scroll when the dialog is short (landscape); the checkbox stays in view.
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("Flips the video so right-handed tutorials look left-handed. Your controls stay as they are.")
+                    Text("Known problems:", style = MaterialTheme.typography.titleSmall)
+                    Text("•  YouTube's captions read backwards.")
+                    Text("•  Text in the video itself, like titles and logos, reads backwards.")
+                    Text("•  With \"Hide YouTube overlay\" off, YouTube's own controls are mirrored too.")
+                }
+                Row(
+                    Modifier.fillMaxWidth().clickable { dontShowAgain = !dontShowAgain },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(dontShowAgain, onCheckedChange = { dontShowAgain = it })
+                    Text("Don't show this again")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(dontShowAgain) }) { Text("Mirror") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
