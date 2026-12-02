@@ -2,6 +2,7 @@ package dev.revolutions.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -242,14 +243,18 @@ private fun VerticalPlayer(
     sections: @Composable (Modifier, () -> Unit) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val sheet = rememberBottomSheetScaffoldState()
+    // Pulling the sheet down past the controls hides it, for an uncluttered practice view.
+    val sheet = rememberBottomSheetScaffoldState(rememberStandardBottomSheetState(skipHiddenState = false))
     val expanded = sheet.bottomSheetState.targetValue == SheetValue.Expanded
+    val hidden = sheet.bottomSheetState.targetValue == SheetValue.Hidden
     BackHandler(enabled = expanded) { scope.launch { sheet.bottomSheetState.partialExpand() } }
     // The collapsed sheet is exactly the controls strip; the video gets the rest of the screen.
     var peekPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val peek = with(density) { peekPx.toDp() }
     val screenHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    // The video grows into the space when the controls are hidden.
+    val videoBottom by animateDpAsState(if (hidden) 0.dp else peek, label = "videoBottom")
 
     BottomSheetScaffold(
         scaffoldState = sheet,
@@ -284,9 +289,18 @@ private fun VerticalPlayer(
         },
     ) {
         Box(
-            Modifier.fillMaxSize().padding(bottom = peek).windowInsetsPadding(WindowInsets.displayCutout),
+            Modifier.fillMaxSize().padding(bottom = videoBottom).windowInsetsPadding(WindowInsets.displayCutout),
             contentAlignment = Alignment.Center,
-        ) { player(Modifier.aspectRatio(aspect)) }
+        ) {
+            player(Modifier.aspectRatio(aspect))
+            // With the controls hidden, a tap anywhere on the video brings them back. (A swipe up
+            // from the bottom edge is taken by the system to reveal its bars.)
+            if (hidden) Box(
+                Modifier.matchParentSize().clickable(interactionSource = null, indication = null) {
+                    scope.launch { sheet.bottomSheetState.partialExpand() }
+                },
+            )
+        }
     }
 }
 
