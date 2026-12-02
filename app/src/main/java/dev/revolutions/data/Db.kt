@@ -22,7 +22,6 @@ data class VideoEntity(
     @PrimaryKey val id: String,
     val channelId: String,
     val title: String,
-    val description: String,
     val publishedAt: String,
     val thumbnailUrl: String?,
     val favorite: Boolean = false,

@@ -39,7 +39,7 @@ class Repository(private val dao: YoyoDao, private val api: YouTubeApi) {
         val ch = ChannelEntity(
             id = item.id,
             title = item.snippet.title,
-            thumbnailUrl = item.snippet.thumbnails.best(),
+            thumbnailUrl = item.snippet.thumbnails.listSize(),
             uploadsPlaylistId = item.contentDetails.relatedPlaylists.uploads,
         )
         dao.upsertChannel(ch)
@@ -74,6 +74,7 @@ class Repository(private val dao: YoyoDao, private val api: YouTubeApi) {
         do {
             val page = api.playlistItems(ch.uploadsPlaylistId, token, key = key)
             val fresh = mutableListOf<VideoEntity>()
+            val chapters = mutableListOf<SegmentEntity>()
             var hitKnown = false
             for (it in page.items) {
                 val vid = it.contentDetails.videoId
@@ -83,17 +84,17 @@ class Repository(private val dao: YoyoDao, private val api: YouTubeApi) {
                     id = vid,
                     channelId = ch.id,
                     title = it.snippet.title,
-                    description = it.snippet.description,
                     publishedAt = it.contentDetails.videoPublishedAt ?: it.snippet.publishedAt,
-                    thumbnailUrl = it.snippet.thumbnails.best(),
+                    thumbnailUrl = it.snippet.thumbnails.listSize(),
                 )
+                // Descriptions are only needed for chapters: parse here, never store them
+                // (they'd be ~75% of the database). Re-fetch if chapter parsing changes.
+                ChapterParser.parse(it.snippet.description).mapTo(chapters) { c ->
+                    SegmentEntity(videoId = vid, label = c.label, startSec = c.start, endSec = c.end, source = "chapter")
+                }
             }
             dao.insertVideos(fresh)
-            dao.insertSegments(fresh.flatMap { v ->
-                ChapterParser.parse(v.description).map {
-                    SegmentEntity(videoId = v.id, label = it.label, startSec = it.start, endSec = it.end, source = "chapter")
-                }
-            })
+            dao.insertSegments(chapters)
             added += fresh.size
             token = page.nextPageToken
         } while (token != null && !hitKnown)

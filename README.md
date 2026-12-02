@@ -16,7 +16,7 @@ On first launch the app pulls the seed channels in `data/Repository.kt` (`SEED_C
 - **Chapters:** timestamps in video descriptions (`1:23 Trapeze`) are parsed into ready-made loop sections.
 - **Player:** android-youtube-player 13 (wraps YouTube's own embedded player, which keeps it within YouTube's terms of service).
   Loop = seek back to A whenever current time ≥ B.
-- **Data:** Room — `channels`, `videos`, `segments`. `segments.elementId` is reserved for linking to the trick-graph DB.
+- **Data:** Room — `channels`, `videos`, `segments`. Descriptions are parsed for chapters at sync time and never stored; list thumbnails use the 320×180 `mqdefault` size. `segments.elementId` is reserved for linking to the trick-graph DB.
 
 ## Player controls
 - **A / B** mark loop points at the current time; tapping B enables looping.

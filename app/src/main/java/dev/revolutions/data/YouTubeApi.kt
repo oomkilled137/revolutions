@@ -57,7 +57,8 @@ interface YouTubeApi {
 
 @Serializable data class Thumb(val url: String)
 @Serializable data class Thumbs(val default: Thumb? = null, val medium: Thumb? = null, val high: Thumb? = null) {
-    fun best() = (high ?: medium ?: default)?.url
+    /** mqdefault (320x180, ~10 KB): enough for list rows and keeps the image cache small. */
+    fun listSize() = (medium ?: default ?: high)?.url
 }
 
 @Serializable data class ChannelItem(val id: String, val snippet: ChannelSnippet, val contentDetails: ChannelContentDetails)
