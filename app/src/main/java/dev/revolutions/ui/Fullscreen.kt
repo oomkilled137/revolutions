@@ -19,7 +19,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 
 /**
  * Fullscreen practice mode (F9). The video gets as much of the screen as its shape allows and
- * the controls take a bar below it. Nothing is drawn over the video.
+ * the controls are a translucent bar over its bottom edge (see SheetPlayer in PlayerScreen.kt).
  */
 
 /**

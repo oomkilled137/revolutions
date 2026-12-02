@@ -2,7 +2,17 @@ package dev.revolutions.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import kotlinx.coroutines.delay
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -156,6 +166,11 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
             },
             menu = overflowMenu,
             sections = sections,
+            autoFade = ctrl.step == RevolutionStep.Looping,
+            // Only while YouTube's own controls are hidden; otherwise taps go to them.
+            tapToPause = hideOverlay,
+            playing = ctrl.playing,
+            onTogglePlay = ctrl::togglePlay,
         )
     }
 
@@ -224,10 +239,12 @@ private fun YouTubePlayer(videoId: String, ctrl: LoopController, hideOverlay: Bo
 /** Play/pause and a seek bar, replacing YouTube's hidden controls. */
 private const val TAG = "Player"
 
+
 /**
- * Fullscreen is the player itself, so Back goes to the list. The controls bar under the video
- * is the top of a sheet: pulling it up shows the loops and sections, pulling it down hides it.
- * In landscape the video shrinks to sit above the bar rather than be covered by it.
+ * Fullscreen is the player itself, so Back goes to the list. The controls are a translucent
+ * bar over the bottom of the video, and the top of a sheet: pull it up for the loops and
+ * sections, pull it down to hide it. While a loop runs the bar fades out after a few seconds
+ * without a touch; a tap on the video (or where the bar was) brings it back.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -239,6 +256,12 @@ private fun SheetPlayer(
     menu: @Composable () -> Unit,
     /** The list of loops; the callback runs after one is picked. */
     sections: @Composable (Modifier, () -> Unit) -> Unit,
+    /** Fade the bar out after a few idle seconds (while looping). */
+    autoFade: Boolean,
+    /** A tap on the video shows a centre play/pause button. */
+    tapToPause: Boolean,
+    playing: Boolean,
+    onTogglePlay: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     // Pulling the sheet down past the controls hides it, for an uncluttered practice view.
@@ -246,13 +269,28 @@ private fun SheetPlayer(
     val expanded = sheet.bottomSheetState.targetValue == SheetValue.Expanded
     val hidden = sheet.bottomSheetState.targetValue == SheetValue.Hidden
     BackHandler(enabled = expanded) { scope.launch { sheet.bottomSheetState.partialExpand() } }
-    // The collapsed sheet is exactly the controls strip; the video gets the rest of the screen.
+    // The collapsed sheet is exactly the controls bar.
     var peekPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val peek = with(density) { peekPx.toDp() }
     val screenHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
-    // The video grows into the space when the controls are hidden.
-    val videoBottom by animateDpAsState(if (hidden) 0.dp else peek, label = "videoBottom")
+
+    // When the centre play/pause button was last shown or used; it fades out after a moment.
+    var centerShownAt by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(centerShownAt) { if (centerShownAt != null) { delay(2_500); centerShownAt = null } }
+
+    // Fading while looping: restarts on every touch of the bar or the video.
+    var lastTouch by remember { mutableLongStateOf(0L) }
+    var faded by remember { mutableStateOf(false) }
+    fun wake() { faded = false; lastTouch = System.nanoTime() }
+    LaunchedEffect(autoFade, lastTouch, expanded) {
+        if (!autoFade || expanded) { faded = false; return@LaunchedEffect }
+        delay(3_000)
+        faded = true
+    }
+    val barAlpha by animateFloatAsState(if (faded) 0f else 1f, tween(600), label = "barAlpha")
+    // Darker when pulled up, so the list reads well over the video.
+    val scrim by animateFloatAsState(if (expanded) 0.9f else 0.6f, label = "scrim")
 
     BottomSheetScaffold(
         scaffoldState = sheet,
@@ -262,44 +300,83 @@ private fun SheetPlayer(
         sheetMaxWidth = Dp.Unspecified,
         sheetShape = MaterialTheme.shapes.large.copy(bottomStart = CornerSize(0), bottomEnd = CornerSize(0)),
         containerColor = Color.Black,
+        // Over the video: a dark scrim with white text, whatever the app theme. (With a
+        // translucent colour the sheet can't infer its content colour and falls back to black.)
+        sheetContainerColor = Color.Black.copy(alpha = scrim * barAlpha),
+        sheetContentColor = Color.White,
+        sheetShadowElevation = 0.dp,
         sheetContent = {
-            Column(Modifier.fillMaxWidth().onSizeChanged { peekPx = it.height }) {
-                Box(
-                    Modifier.fillMaxWidth().clickable {
-                        scope.launch { if (expanded) sheet.bottomSheetState.partialExpand() else sheet.bottomSheetState.expand() }
-                    }.padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
+            Box {
+                Column(
+                    Modifier.alpha(barAlpha).pointerInput(Unit) {
+                        // Any touch on the bar counts as activity (without consuming it).
+                        awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); lastTouch = System.nanoTime() } }
+                    },
                 ) {
-                    Box(Modifier.size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape))
+                    Column(Modifier.fillMaxWidth().onSizeChanged { peekPx = it.height }) {
+                        Box(
+                            Modifier.fillMaxWidth().clickable {
+                                scope.launch { if (expanded) sheet.bottomSheetState.partialExpand() else sheet.bottomSheetState.expand() }
+                            }.padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(Modifier.size(32.dp, 4.dp).background(Color.White.copy(alpha = 0.4f), CircleShape))
+                        }
+                        controls()
+                    }
+                    Column(Modifier.fillMaxWidth().height(screenHeight * 0.6f)) {
+                        HorizontalDivider()
+                        Row(Modifier.padding(start = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f))
+                            menu()
+                        }
+                        // Picking a loop closes the sheet so the video is in view.
+                        sections(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                            scope.launch { sheet.bottomSheetState.partialExpand() }
+                        }
+                    }
                 }
-                controls()
-            }
-            Column(Modifier.fillMaxWidth().height(screenHeight * 0.6f)) {
-                HorizontalDivider()
-                Row(Modifier.padding(start = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f))
-                    menu()
-                }
-                // Picking a loop closes the sheet so the video is in view.
-                sections(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    scope.launch { sheet.bottomSheetState.partialExpand() }
-                }
+                // Faded out: a touch where the bar was brings it back rather than pressing an
+                // invisible button.
+                if (faded) Box(Modifier.matchParentSize().clickable(interactionSource = null, indication = null) { wake() })
             }
         },
     ) {
         Box(
-            Modifier.fillMaxSize().padding(bottom = videoBottom).windowInsetsPadding(WindowInsets.displayCutout),
-            contentAlignment = Alignment.Center,
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout),
+            // Vertical videos sit at the top, so the bar mostly covers the black space below.
+            contentAlignment = if (aspect < 1f) Alignment.TopCenter else Alignment.Center,
         ) {
             player(Modifier.aspectRatio(aspect))
-            // With the controls hidden, a tap anywhere on the video brings them back. (A swipe up
-            // from the bottom edge is taken by the system to reveal its bars.)
-            if (hidden) Box(
+            // A tap on the video shows the centre play/pause button for a moment and brings the
+            // bar back if it's hidden or faded. (A swipe up from the bottom edge is taken by the
+            // system to reveal its bars.) With YouTube's controls showing, taps go to them instead.
+            if (tapToPause || hidden || faded) Box(
                 Modifier.matchParentSize().clickable(interactionSource = null, indication = null) {
-                    scope.launch { sheet.bottomSheetState.partialExpand() }
+                    if (tapToPause) centerShownAt = System.nanoTime()
+                    wake()
+                    if (hidden) scope.launch { sheet.bottomSheetState.partialExpand() }
                 },
             )
+            AnimatedVisibility(
+                tapToPause && centerShownAt != null, enter = fadeIn(), exit = fadeOut(),
+                modifier = Modifier.align(Alignment.Center),
+            ) {
+                FilledIconButton(
+                    onClick = { onTogglePlay(); centerShownAt = System.nanoTime(); wake() },
+                    modifier = Modifier.size(72.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = Color.Black.copy(alpha = 0.55f), contentColor = Color.White,
+                    ),
+                ) {
+                    Icon(
+                        if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        if (playing) "Pause" else "Play",
+                        Modifier.size(40.dp),
+                    )
+                }
+            }
         }
     }
 }
