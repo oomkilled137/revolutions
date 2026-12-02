@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import androidx.core.content.edit
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 
@@ -39,7 +40,7 @@ object YouTubeOverlayHack {
     fun isEnabled(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, true)
 
     fun setEnabled(context: Context, enabled: Boolean) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, enabled).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY, enabled) }
 
     /**
      * Installs the style into YouTube's frame. Must run before the player loads its page.

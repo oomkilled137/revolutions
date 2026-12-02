@@ -75,7 +75,7 @@ The repository pulls video lists from the Data API into Room. The player screen 
 
 | Layer | Choice | Version |
 | --- | --- | --- |
-| UI | Jetpack Compose, Material 3, Navigation Compose | Compose BOM 2026.11.01 |
+| UI | Jetpack Compose, Material 3, Navigation Compose | Compose BOM 2026.12.00 |
 | Player | android-youtube-player (wraps YouTube's embedded web player) | 13.1.0 |
 | Network | Retrofit + kotlinx.serialization + OkHttp | 3.0.0 / 1.13.0 / 5.5.1 |
 | Storage | Room with KSP | 2.8.5 |
