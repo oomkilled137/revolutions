@@ -24,6 +24,11 @@ private const val MIN_LOOP_SEC = 0.3f
 private const val NUDGE_SEC = 0.5f
 /** When B is nudged, replay this much before it so the change is visible straight away. */
 private const val B_PREVIEW_SEC = 1.5f
+/**
+ * One frame step. YouTube's player doesn't report the frame rate, so this assumes 30 fps, the
+ * common rate for tutorials; on a 60 fps video each step moves two frames.
+ */
+const val FRAME_SEC = 1f / 30f
 private const val TAG = "Revolution"
 
 /**
@@ -39,8 +44,14 @@ class LoopController {
     /** Set when YouTube refuses or fails to play the video. */
     var error by mutableStateOf<PlayerConstants.PlayerError?>(null)
 
-    var step by mutableStateOf(RevolutionStep.Off)
-        private set
+    private var _step by mutableStateOf(RevolutionStep.Off)
+    var step: RevolutionStep
+        get() = _step
+        private set(value) {
+            _step = value
+            // Frame mode belongs to the Looping step; Back, Stop or a new loop ends it.
+            if (value != RevolutionStep.Looping) frameMode = false
+        }
     var a by mutableStateOf<Float?>(null)
         private set
     var b by mutableStateOf<Float?>(null)
@@ -49,12 +60,21 @@ class LoopController {
     var savedLoopId by mutableStateOf<Long?>(null)
     /** From Settings: loops start at this speed once B is set; null asks each time. */
     var defaultRate: PlaybackRate? = null
+    /**
+     * Frame-by-frame mode, while looping: the video is paused and steps one frame at a time
+     * between A and B (wrapping at either end), so a catch or landing can be studied and A or B
+     * set on the exact frame. Playing again, or leaving the Looping step, ends it.
+     */
+    var frameMode by mutableStateOf(false)
+        private set
 
     /** Looping is live from the speed step on, so nudges can be judged before picking a speed. */
     val looping get() = (step == RevolutionStep.Speed || step == RevolutionStep.Looping) && a != null && b != null
     val canSetB get() = a?.let { time >= it + MIN_LOOP_SEC } == true
 
     fun onTime(t: Float) {
+        // Paused on a frame the time is ours: a late update from before the pause mustn't undo a step.
+        if (frameMode) return
         time = t
         val start = a ?: return
         val end = b ?: return
@@ -64,7 +84,59 @@ class LoopController {
         }
     }
 
-    fun togglePlay() { if (playing) player?.pause() else player?.play() }
+    fun togglePlay() {
+        if (frameMode) exitFrameMode()
+        else if (playing) player?.pause() else player?.play()
+    }
+
+    /** From the player's state changes. Playback started elsewhere (YouTube's own controls) ends frame mode. */
+    fun onState(state: PlayerConstants.PlayerState) {
+        playing = state == PlayerConstants.PlayerState.PLAYING || state == PlayerConstants.PlayerState.BUFFERING
+        if (state == PlayerConstants.PlayerState.PLAYING && frameMode) frameMode = false
+    }
+
+    fun enterFrameMode() {
+        if (step != RevolutionStep.Looping) return
+        frameMode = true
+        player?.pause()
+    }
+
+    /** Back to looping, from the current frame. */
+    fun exitFrameMode() {
+        frameMode = false
+        player?.play()
+    }
+
+    /** Steps one frame forward or back; past B wraps to A and before A wraps to B, like the loop. */
+    fun stepFrame(sign: Int) {
+        val start = a ?: return
+        val end = b ?: return
+        val next = time + sign * FRAME_SEC
+        // A small tolerance, so landing exactly on B (or A) after a step isn't treated as past it.
+        val t = when {
+            next > end + 0.001f -> start
+            next < start - 0.001f -> end
+            else -> next.coerceIn(start, end)
+        }
+        seek(t)
+    }
+
+    /** Moves A to the current frame (frame mode), keeping the loop at least the minimum length. */
+    fun setAHere() {
+        val end = b ?: return
+        if (time > end - MIN_LOOP_SEC) return
+        a = time
+    }
+
+    /** Moves B to the current frame (frame mode). */
+    fun setBHere() {
+        val start = a ?: return
+        if (time < start + MIN_LOOP_SEC) return
+        b = time
+    }
+
+    val canSetAHere get() = b?.let { time <= it - MIN_LOOP_SEC } == true
+    val canSetBHere get() = a?.let { time >= it + MIN_LOOP_SEC } == true
     fun seek(t: Float) { time = t; player?.seekTo(t) }
     fun changeRate(r: PlaybackRate) { rate = r; player?.setPlaybackRate(r) }
 
@@ -96,6 +168,7 @@ class LoopController {
     }
 
     fun chooseSpeed(r: PlaybackRate) {
+        frameMode = false
         changeRate(r)
         step = RevolutionStep.Looping
         replayFromA()
@@ -147,6 +220,12 @@ class LoopController {
         seek(a ?: return)
         player?.play()
     }
+}
+
+/** Like [fmt] with hundredths, for frame mode where a step is about 0.03 s. */
+fun fmtFine(s: Float): String {
+    val cs = (s * 100).toInt()
+    return "%d:%02d.%02d".format(cs / 6000, cs / 100 % 60, cs % 100)
 }
 
 fun fmt(s: Float): String {

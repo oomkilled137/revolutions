@@ -197,7 +197,8 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
                 },
                 menu = overflowMenu,
                 sections = sections,
-                autoFade = ctrl.step == RevolutionStep.Looping,
+                // Not while stepping frames: the user is working the controls.
+                autoFade = ctrl.step == RevolutionStep.Looping && !ctrl.frameMode,
                 // Only while YouTube's own controls are hidden; otherwise taps go to them.
                 tapToPause = hideOverlay,
                 playing = ctrl.playing,
@@ -304,7 +305,7 @@ private fun YouTubePlayer(videoId: String, ctrl: LoopController, hideOverlay: Bo
                 }
                 override fun onStateChange(youTubePlayer: YouTubePlayer, state: PlayerConstants.PlayerState) {
                     if (BuildConfig.DEBUG) Log.d(TAG, "state $state at %.3f".format(ctrl.time))
-                    ctrl.playing = state == PlayerConstants.PlayerState.PLAYING || state == PlayerConstants.PlayerState.BUFFERING
+                    ctrl.onState(state)
                 }
             }
             // controls(0) hides the classic control bar, but YouTube's mobile embed still shows

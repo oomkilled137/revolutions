@@ -8,6 +8,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -70,7 +72,8 @@ fun FullscreenControls(
     @Suppress("NAME_SHADOWING")
     val modifier = modifier.tutorialTarget(TutorialStep.SetA).tutorialTarget(TutorialStep.SetB)
     val a = ctrl.a; val b = ctrl.b
-    val timeText = fmt(dragging ?: ctrl.time) + if (ctrl.looping && a != null && b != null) "  ·  loop ${fmt(a)}–${fmt(b)}" else ""
+    val now = dragging ?: ctrl.time
+    val timeText = (if (ctrl.frameMode) fmtFine(now) else fmt(now)) + if (ctrl.looping && a != null && b != null) "  ·  loop ${fmt(a)}–${fmt(b)}" else ""
     val slider = @Composable { mod: Modifier ->
         Slider(
             value = dragging ?: ctrl.time,
@@ -150,13 +153,26 @@ private fun StepButtons(ctrl: LoopController, onSave: () -> Unit) {
             }
             TextButton(onClick = ctrl::back) { Text("Back") }
         }
-        RevolutionStep.Looping -> {
+        RevolutionStep.Looping -> if (ctrl.frameMode) {
+            // Stepping frames: back and forward stay together when the row wraps.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalIconButton(onClick = { ctrl.stepFrame(-1) }) { Icon(Icons.Default.SkipPrevious, "Previous frame") }
+                Text("Frame", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp))
+                FilledTonalIconButton(onClick = { ctrl.stepFrame(1) }) { Icon(Icons.Default.SkipNext, "Next frame") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedButton(onClick = ctrl::setAHere, enabled = ctrl.canSetAHere, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("A here") }
+                OutlinedButton(onClick = ctrl::setBHere, enabled = ctrl.canSetBHere, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("B here") }
+            }
+            FilledTonalButton(onClick = ctrl::exitFrameMode) { Text("Done") }
+        } else {
             // A and B stay together when the row wraps.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MiniNudge("A", ctrl.a, ctrl::nudgeA)
                 MiniNudge("B", ctrl.b, ctrl::nudgeB)
             }
             RateCycle(ctrl)
+            OutlinedButton(onClick = ctrl::enterFrameMode, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Frames") }
             OutlinedButton(onClick = onSave) { Text("Save") }
             FilledTonalButton(onClick = ctrl::stop) { Text("Stop") }
         }
