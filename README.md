@@ -4,7 +4,11 @@ Collects yoyo tutorial videos from YouTube channels in one Android app, with A-B
 
 See [docs/SPEC.md](docs/SPEC.md) for the spec, data model and phased plan.
 
-## Setup
+## Install on a phone
+
+See [docs/SIDELOADING.md](docs/SIDELOADING.md): install with [Obtainium](https://github.com/ImranR98/Obtainium) from this repo's Releases (updates in one tap), or download the APK by hand. Every merge to `main` publishes a release.
+
+## Setup (building it yourself)
 1. Get a YouTube Data API v3 key (Google Cloud console → enable "YouTube Data API v3" → create an API key).
    Restrict it to Android apps, package `dev.revolutions`, plus your debug SHA-1 (`./gradlew signingReport`).
 2. `cp local.properties.example local.properties` and paste the key in.
@@ -14,6 +18,7 @@ On first launch nothing is imported: the app opens the channel picker (**Sources
 
 ## CI
 GitHub Actions (`.github/workflows/android.yml`) builds the debug APK on every push and pull request.
+- **Releases:** on a push to `main` the workflow also publishes a GitHub Release (`v0.1.<commit count>`) with the signed APK, which Obtainium installs from.
 - **Download the APK:** open the run under the repo's **Actions** tab and grab the `revolutions-debug-apk` artifact at the bottom of the summary page (it's a zip containing `app-debug.apk`). Lint runs too, but doesn't fail the build yet; its report is the `lint-report` artifact.
 - **API key:** CI writes `local.properties` from the `YOUTUBE_API_KEY` repository secret. Without it the APK still builds, but with an empty key, so channel sync won't work. Set it once with:
   ```sh

@@ -21,6 +21,9 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v4
+        with:
+          # The version number is the commit count (app/build.gradle.kts), which needs history.
+          fetch-depth: 0
 
       - name: Set up JDK 25
         uses: actions/setup-java@v4
@@ -68,6 +71,13 @@ jobs:
       - name: Build debug APK
         run: ./gradlew assembleDebug --stacktrace
 
+      # Same formula as app/build.gradle.kts: 0.1.<commit count>.
+      - name: Name the APK by version
+        run: |
+          version="0.1.$(git rev-list --count HEAD)"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          mv app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/revolutions-$version.apk"
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -88,3 +98,31 @@ jobs:
           name: lint-report
           path: app/build/reports/lint-results-debug.*
           if-no-files-found: warn
+
+  # Every push to main publishes a GitHub Release with the APK, which Obtainium installs and
+  # updates from (see docs/SIDELOADING.md). Pull requests and other branches only build.
+  release:
+    name: Publish release
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: revolutions-debug-apk
+          path: apk
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk=$(ls apk/revolutions-*.apk)
+          version=$(basename "$apk" .apk); version=${version#revolutions-}
+          gh release create "v$version" "$apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Revolutions $version" \
+            --generate-notes

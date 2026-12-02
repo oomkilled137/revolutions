@@ -13,7 +13,7 @@ Revolutions is a personal Android app that collects yoyo tutorials from YouTube 
 - Ready-made sections parsed from chapter timestamps in video descriptions.
 - Later: link loops to elements in a central yoyo trick database (not built yet, #7), so one element can be studied across every channel.
 
-**Non-goals for v1:** downloading or offline video, Play Store release, accounts or sync between devices, and iOS. It's installed as a sideloaded APK, and everything, including user-added channels, is stored only on that device.
+**Non-goals for v1:** downloading or offline video, Play Store release, accounts or sync between devices, and iOS. It's installed as a sideloaded APK from GitHub Releases, by hand or with Obtainium (docs/SIDELOADING.md), and everything, including user-added channels, is stored only on that device.
 
 ## Requirements
 
@@ -191,6 +191,7 @@ The biggest risk is outside our control: YouTube changing its embed rules, as it
 | A creator disables embedding on a video | That video won't play in the app | Built: the player's error shows a panel with "Open in YouTube" (at the current time). YouTube reports private and removed videos the same way, so the message names all three. None of 1,000 sampled library videos had embedding off |
 | A built-in handle is renamed or doesn't resolve | That channel is missing from the library | First run skips a handle that fails; fix the list in the next release |
 | The scaffold has never been compiled | The first build breaks | Phase 0 CI catches it on the first push |
+| The YouTube API key ships inside every public release APK | Someone extracts it and uses up the shared 10,000 units/day; sync fails until the daily reset (no billing, so no cost) | Key restricted to the YouTube Data API v3; it can be rotated through the CI secret. Planned: move it to a small proxy server (#8) |
 | Name searches eat API quota | Refresh fails for the day | Resolved channel IDs are stored, so each search runs once |
 
 **Open questions**

@@ -12,6 +12,11 @@ val localProps = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
+/** Commits in HEAD's history (CI checks out the full history for this); 1 if git isn't available. */
+val buildNumber: Int = runCatching {
+    providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }.standardOutput.asText.get().trim().toInt()
+}.getOrDefault(1)
+
 android {
     namespace = "dev.revolutions"
     // Compose 1.13 needs the 37.1+ minor SDK.
@@ -23,8 +28,11 @@ android {
         applicationId = "dev.revolutions"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        // The commit count numbers every build, so each one is newer than the last: Android
+        // only installs an update with a higher versionCode, and Obtainium compares the release
+        // tag (v0.1.<count>, made by CI from the same count) with versionName.
+        versionCode = buildNumber
+        versionName = "0.1.$buildNumber"
         buildConfigField("String", "YOUTUBE_API_KEY", "\"${localProps.getProperty("YOUTUBE_API_KEY", "")}\"")
     }
 
