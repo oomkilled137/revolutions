@@ -2,6 +2,8 @@
 
 Collects yoyo tutorial videos from YouTube channels in one Android app, with A-B looping and slow-motion so you can drill the hard part of a trick.
 
+See [docs/SPEC.md](docs/SPEC.md) for the spec, data model and phased plan.
+
 ## Setup
 1. Get a YouTube Data API v3 key (Google Cloud console → enable "YouTube Data API v3" → create an API key).
    Restrict it to Android apps, package `dev.revolutions`, plus your debug SHA-1 (`./gradlew signingReport`).
