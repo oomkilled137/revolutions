@@ -3,9 +3,6 @@ package dev.revolutions.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
@@ -13,11 +10,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import dev.revolutions.data.BUILT_IN_CHANNELS
 import dev.revolutions.data.BuiltInChannel
 import dev.revolutions.data.ChannelItem
@@ -71,7 +65,7 @@ fun SourcesScreen(repo: Repository, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Sources") },
+                title = { Text("Channels") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             )
         },
@@ -84,21 +78,24 @@ fun SourcesScreen(repo: Repository, onBack: () -> Unit) {
                         status.message ?: "Importing…",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                        modifier = Modifier.padding(horizontal = Dimens.screen),
                     )
                 }
-                OutlinedTextField(
-                    value = query, onValueChange = { query = it },
-                    placeholder = { Text("Search YouTube channels, or paste a link") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { search() }),
-                    trailingIcon = {
+                SearchField(
+                    query, { query = it },
+                    placeholder = "Search YouTube, or paste a link",
+                    onSearch = ::search,
+                    trailing = {
                         if (searching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else IconButton(onClick = ::search, enabled = query.isNotBlank()) { Icon(Icons.Default.Search, "Search") }
+                        else if (query.isNotBlank()) IconButton(onClick = ::search) { Icon(Icons.Default.Search, "Search") }
                     },
-                    supportingText = { Text("Name searches use 100 of the 10,000 daily API units; links and @handles use 1.") },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(start = Dimens.screen, end = Dimens.screen, top = 8.dp),
+                )
+                Text(
+                    "Name searches use 100 of the 10,000 daily API units; links and @handles use 1.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = Dimens.screen + 16.dp, vertical = 4.dp),
                 )
             }
 
@@ -158,7 +155,7 @@ fun SourcesScreen(repo: Repository, onBack: () -> Unit) {
             title = { Text("Remove ${s.channel.title}?") },
             text = {
                 val loopText = if (loops > 0) ", and $loops saved loop${if (loops == 1) "" else "s"}" else ""
-                Text("This deletes its ${s.videoCount} videos from the phone, with their favorites and sections$loopText. Adding it again re-imports the videos, but saved loops are gone for good.")
+                Text("This deletes its ${"%,d".format(s.videoCount)} videos from the phone, with their favorites and sections$loopText. Adding it again re-imports the videos, but saved loops are gone for good.")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -171,17 +168,7 @@ fun SourcesScreen(repo: Repository, onBack: () -> Unit) {
     }
 }
 
-private fun counts(s: ChannelSummary) = "${s.videoCount} videos · ${s.trickCount} in Tricks"
-
-@Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-    )
-}
+private fun counts(s: ChannelSummary) = "${"%,d".format(s.videoCount)} videos · ${"%,d".format(s.trickCount)} in Tricks"
 
 @Composable
 private fun ChannelRow(
@@ -193,15 +180,7 @@ private fun ChannelRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     ListItem(
-        leadingContent = {
-            if (thumbnail != null) {
-                AsyncImage(thumbnail, contentDescription = null, modifier = Modifier.size(40.dp).clip(CircleShape))
-            } else {
-                Surface(Modifier.size(40.dp), shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Box(contentAlignment = Alignment.Center) { Text(title.take(1)) }
-                }
-            }
-        },
+        leadingContent = { ChannelAvatar(thumbnail, title, 40.dp) },
         supportingContent = subtitle?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         trailingContent = {
             if (busy) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)

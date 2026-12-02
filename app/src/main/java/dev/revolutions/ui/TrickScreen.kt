@@ -26,27 +26,21 @@ import kotlinx.coroutines.launch
 /** One trick in the "By trick" list. */
 @Composable
 fun TrickRow(g: TrickGroup, onClick: () -> Unit) {
-    ListItem(
-        headlineContent = { Text(g.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = {
-            val videos = if (g.videos.size == 1) "1 video" else "${g.videos.size} videos"
-            val channels = if (g.channelCount > 1) "  ·  ${g.channelCount} channels" else "  ·  ${g.videos.first().channelTitle}"
-            Text(videos + channels, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        leadingContent = {
-            AsyncImage(
-                model = g.videos.first().video.thumbnailUrl, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.width(96.dp).aspectRatio(16f / 9f),
-            )
-        },
-        trailingContent = { if (g.style != TrickNamer.DEFAULT_STYLE) StyleBadge(g.style) },
-        modifier = Modifier.clickable(onClick = onClick),
-    )
+    val videos = if (g.videos.size == 1) "1 video" else "${g.videos.size} videos"
+    val channels = if (g.channelCount > 1) "${g.channelCount} channels" else g.videos.first().channelTitle
+    MediaRow(
+        thumbnailUrl = g.videos.first().video.thumbnailUrl,
+        title = g.name,
+        subtitle = "$videos  ·  $channels",
+        onClick = onClick,
+    ) {
+        if (g.style != TrickNamer.DEFAULT_STYLE) StyleBadge(g.style, Modifier.padding(end = 12.dp))
+    }
 }
 
 @Composable
-fun StyleBadge(style: String) {
-    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
+fun StyleBadge(style: String, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
         Text(style, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
     }
 }
@@ -95,7 +89,7 @@ fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, on
                 Text(
                     "Titles that don't clearly name one trick. Use “Change trick…” to file a video under one.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = Dimens.screen, vertical = 8.dp),
                 )
             }
             items(videos, key = { it.video.id }) { vc ->
@@ -103,6 +97,7 @@ fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, on
                     vc.video,
                     showTricksState = false,
                     subtitle = vc.channelTitle,
+                    accentSubtitle = false,
                     onOpen = { onOpen(vc.video.id) },
                     onFavorite = { scope.launch { repo.toggleFavorite(vc.video.id) } },
                     onSetInTricks = { inTricks -> scope.launch { repo.setInTricks(vc.video.id, inTricks) } },

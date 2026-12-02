@@ -10,7 +10,7 @@ See [docs/SPEC.md](docs/SPEC.md) for the spec, data model and phased plan.
 2. `cp local.properties.example local.properties` and paste the key in.
 3. Open in Android Studio and let it sync (it'll download Gradle 9.9.3 + deps; any JDK 17 or newer works, including Studio's bundled JBR). Run, or `./gradlew assembleDebug`.
 
-On first launch nothing is imported: the app opens **Sources**, where you tick the built-in channels you want (`BUILT_IN_CHANNELS` in `data/Repository.kt`) or search for any other channel. The library refreshes on app start and with pull-to-refresh; there's no background sync.
+On first launch nothing is imported: the app opens the channel picker (**Sources**), where you tick the built-in channels you want (`BUILT_IN_CHANNELS` in `data/Repository.kt`) or search for any other channel. The library refreshes on app start and with pull-to-refresh; there's no background sync.
 
 ## CI
 GitHub Actions (`.github/workflows/android.yml`) builds the debug APK on every push and pull request.
@@ -23,6 +23,7 @@ GitHub Actions (`.github/workflows/android.yml`) builds the debug APK on every p
 
 ## How it works
 - **Ingest:** `channels.list` (by @handle, channel id, or search) → uploads playlist → `playlistItems.list`, 50 per page. A channel's first import resumes where it stopped; later refreshes stop at the first known video, so they cost about 1 quota unit per channel. `videos.list` (1 unit per 50 videos) adds duration, livestream details and the video's shape (vertical or horizontal).
+- **Screens:** a bottom bar switches between **Tricks** (tutorials from every channel) and **Channels** (a grid of channel cards; tap one for just its videos, or "Add channels" for Sources). Shared styling lives in `ui/Theme.kt` and `ui/Components.kt`.
 - **Tricks view:** `data/Classifier.kt` keeps tutorials and leaves out livestreams, vlogs, business updates, contest results and similar by title; you can move any video in or out. `data/TrickNamer.kt` groups tutorials by the trick named in their titles, across channels; "Change trick…" and rename/merge fixes are stored locally.
 - **Chapters:** timestamps in video descriptions (`1:23 Trapeze`) are parsed into ready-made loop sections.
 - **Player:** android-youtube-player 13 (YouTube's own embedded player in a WebView). Every video plays fullscreen in its own orientation. Looping seeks back to A whenever the current time passes B.

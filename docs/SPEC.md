@@ -23,7 +23,7 @@ As of 2026-12-02 the app builds, installs and plays on a Galaxy S26. "Built" mea
 | --- | --- | --- | --- |
 | F1 | Add channels from the Sources screen: tick a built-in, search YouTube by name (100 units, on submit only), or paste a link, @handle or channel ID (1 unit). Saved only on that device | Must | Built |
 | F2 | Sync uploads incrementally, stopping at the first video already stored. A channel's first import is resumable: it saves its page token, so it continues after the app is closed. Runs at app level, not tied to a screen | Must | Built |
-| F3 | Library: search titles, filter by channel, favorites. The main view (Tricks) shows tutorials only; a channel view shows every video from that channel, with non-tutorials dimmed | Must | Built |
+| F3 | Library: search titles and favorites. Two tabs in a bottom bar: Tricks (tutorials from every channel) and Channels (a grid of channel cards; each opens a page with just that channel's videos, non-tutorials dimmed, with Favorites and Tutorials-only filters) | Must | Built |
 | F4 | Play videos in YouTube's embedded player, with the app's own play/pause and seek bar below it | Must | Built |
 | F5 | Revolution mode: guided flow to set A, then B (±0.5 s nudges), then loop speed; loops until Stop (#1). The loop previews from step 3 so nudges can be judged before picking a speed; tapping a section skips to step 3 | Must | Built |
 | F6 | Playback speed 0.25×, 0.5×, 0.75×, 1× | Must | Built |
@@ -37,7 +37,7 @@ As of 2026-12-02 the app builds, installs and plays on a Galaxy S26. "Built" mea
 | F13 | Mirror view for left-handed players (#6): "Mirror video (left-handed)" in the player menu flips only the video; the app's controls stay normal. Remembered between videos. Turning it on first shows the known problems (captions and on-video text read backwards; YouTube's own controls mirror when the overlay hack is off), with "Don't show this again" | Could | Built |
 | F14 | Rep counter and optional pause between reps | Could | Not started |
 | F15 | Group videos that teach the same trick across channels, matched by title, with manual fixes kept locally (#3). `data/TrickNamer.kt` takes the last part of a teaching title that is left after removing branding, series, style and channel words; play style (1A–5A) keeps e.g. 5A and 1A Eli Hops apart. Titles that don't clearly teach one trick stay unmatched. Fixes: "Change trick…" per video (or "Not one trick"), and rename or merge per trick, with undo; merges apply to videos imported later | Should | Built |
-| F16 | Source view (channel, then its videos) and trick view (trick, then every video for it), switchable (#4) | Should | Built: channel chips, and a Videos / By trick toggle on the Tricks view; each trick has a page listing its videos by channel |
+| F16 | Source view (channel, then its videos) and trick view (trick, then every video for it), switchable (#4) | Should | Built: the Channels tab's grid and channel pages, and a Videos / By trick toggle on the Tricks tab; each trick has a page listing its videos by channel |
 
 **Non-functional**
 
@@ -94,7 +94,7 @@ The repository pulls video lists from the Data API into Room. The player screen 
 
 **Storage:** at 1,000 tricks × 20 sources (20,000 videos), the database is an estimated 10–15 MB. Storing descriptions would have made it 20–80 MB. Coil's thumbnail cache is separate and capped at 250 MB by default.
 
-**Packages:** `data/` (API client, database, chapter parser, classifier, trick namer, repository) and `ui/` (library, sources, trick and player screens). For now an application-level object hands out the repository instead of a dependency-injection framework.
+**Packages:** `data/` (API client, database, chapter parser, classifier, trick namer, repository) and `ui/` (home with Tricks and Channels tabs, channel, trick, sources and player screens; `Theme.kt` and the shared pieces in `Components.kt`, so every list has the same edges, thumbnails, search box and headers). For now an application-level object hands out the repository instead of a dependency-injection framework.
 
 > The schema is at version 6 (Room auto-migrations from 1); schemas are exported to `app/schemas/`. The database file is still named `yoyo.db`, and `android:allowBackup` is unset (defaults to true, so Android Auto Backup can copy the database to Google Drive).
 

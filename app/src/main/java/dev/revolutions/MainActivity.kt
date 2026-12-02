@@ -7,10 +7,6 @@ import android.webkit.WebView
 import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.NavType
@@ -19,7 +15,9 @@ import androidx.navigation.navArgument
 import dev.revolutions.data.Repository
 import dev.revolutions.data.YouTubeApi
 import dev.revolutions.data.YoyoDb
-import dev.revolutions.ui.LibraryScreen
+import dev.revolutions.ui.ChannelScreen
+import dev.revolutions.ui.HomeScreen
+import dev.revolutions.ui.RevolutionsTheme
 import dev.revolutions.ui.PlayerScreen
 import dev.revolutions.ui.SourcesScreen
 import dev.revolutions.ui.TrickScreen
@@ -48,7 +46,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val repo = (application as RevolutionsApp).repo
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            RevolutionsTheme {
                 val nav = rememberNavController()
                 // Debug builds: `adb shell am start -n dev.revolutions/.MainActivity --es open_video <id>`
                 // opens a video directly, for testing the player without tapping through.
@@ -56,12 +54,21 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(debugVideo) { if (debugVideo != null) nav.navigate("player/$debugVideo") }
                 NavHost(nav, startDestination = "library") {
                     composable("library") {
-                        LibraryScreen(
+                        HomeScreen(
                             repo,
                             onOpen = { nav.navigate("player/$it") },
                             onOpenLoop = { video, loop -> nav.navigate("player/$video?loop=$loop") },
                             onOpenTrick = { key -> nav.navigate("trick/${Uri.encode(key)}") },
+                            onOpenChannel = { id -> nav.navigate("channel/$id") },
                             onSources = { nav.navigate("sources") },
+                        )
+                    }
+                    composable("channel/{id}") { entry ->
+                        ChannelScreen(
+                            repo,
+                            entry.arguments!!.getString("id")!!,
+                            onOpen = { nav.navigate("player/$it") },
+                            onBack = { nav.popBackStack() },
                         )
                     }
                     composable("trick/{key}") { entry ->
