@@ -27,7 +27,7 @@ As of 2026-12-02 the app builds, installs and plays on a Galaxy S26. "Built" mea
 | F4 | Play videos in YouTube's embedded player, with the app's own play/pause and seek bar below it | Must | Built |
 | F5 | Revolution mode: guided flow to set A, then B (±0.5 s nudges), then loop speed; loops until Stop (#1). The loop previews from step 3 so nudges can be judged before picking a speed; tapping a section skips to step 3 | Must | Built |
 | F6 | Playback speed 0.25×, 0.5×, 0.75×, 1× | Must | Built |
-| F7 | Save, name and delete loops per video | Must | Built |
+| F7 | Save, name and delete loops per video. Saving while practising a saved loop offers Update or Save as new | Must | Built |
 | F8 | Turn description chapter timestamps into ready-made sections | Should | Built |
 | F9 | Fullscreen practice mode is the player: every video plays fullscreen in the orientation of its shape, and Back returns to the list. Shape comes from `videos.list` `player` embed size (fetched during import at no extra quota, or 1 unit the first time an older video is opened). Portrait for vertical videos (placed at the top), landscape for horizontal ones. The controls are a translucent bar over the bottom of the video and the top of a sheet: pull up for loops and sections, pull down to hide. While looping the bar fades out after 3 s without a touch. Tapping the video toggles the controls: one tap brings the bar back and shows a centre play/pause button, a tap beside that button while it shows fades both away (only while YouTube's own controls are hidden; otherwise taps go to them). In landscape the bar is one wrapping row: one line when idle, two in the busier Revolution steps. Outside the player the app is portrait-only | Should | Built |
 | F10 | Built-in channel list in code that grows with app updates. Nothing is imported until the user ticks a channel on the Sources screen; unticking deletes the channel with its videos, favorites and saved loops, after a confirmation showing the counts | Should | Built |
@@ -90,14 +90,13 @@ The repository pulls video lists from the Data API into Room. The player screen 
 | videos | id, channelId, title, publishedAt, thumbnailUrl, favorite, kind, userKind, durationSec, wasLive, aspect, resumeSec, lastPlayedAt, userTrick | Deleted with their channel. `kind` is the automatic tutorial/other tag; `userKind` is the user's override and is never touched by sync. Descriptions are parsed for chapters during sync and never stored; thumbnails use the 320×180 size |
 | segments | id, videoId, label, startSec, endSec, source, elementId, createdAt, lastUsedAt, lastRate | `source` is chapter or user; a null `endSec` runs to the end of the video; `elementId` is reserved for the trick database; the time and speed fields (saved loops only) feed the recent list |
 | trick_aliases | key, name | A trick renamed or merged by the user: videos whose automatic trick key is `key` are listed under `name`. Trick groups themselves are computed from titles, not stored |
-| tricks | id, name, aliases | Canonical trick names; aliases help match titles. Later sourced from the trick database |
-| video_tricks | videoId, trickId, source | `source` is auto or manual; manual links survive a re-sync |
+| tricks, video_tricks | (planned) | Canonical tricks and video links, if the central trick database (#7) arrives. Until then tricks are computed from titles, with manual fixes in `videos.userTrick` and `trick_aliases` |
 
 **Storage:** at 1,000 tricks × 20 sources (20,000 videos), the database is an estimated 10–15 MB. Storing descriptions would have made it 20–80 MB. Coil's thumbnail cache is separate and capped at 250 MB by default.
 
-**Packages:** `data/` (API client, database, chapter parser, repository) and `ui/` (library and player screens). For now an application-level object hands out the repository instead of a dependency-injection framework.
+**Packages:** `data/` (API client, database, chapter parser, classifier, trick namer, repository) and `ui/` (library, sources, trick and player screens). For now an application-level object hands out the repository instead of a dependency-injection framework.
 
-> Not yet in code: `tricks`, `video_tricks`. The schema is at version 6 (Room auto-migrations from 1); schemas are exported to `app/schemas/`. The database file is still named `yoyo.db`, and `android:allowBackup` is unset (defaults to true, so Android Auto Backup can copy the database to Google Drive).
+> The schema is at version 6 (Room auto-migrations from 1); schemas are exported to `app/schemas/`. The database file is still named `yoyo.db`, and `android:allowBackup` is unset (defaults to true, so Android Auto Backup can copy the database to Google Drive).
 
 ## Key decisions
 
@@ -129,7 +128,7 @@ flowchart LR
     P3 -->|one element, every channel| P4["Phase 4<br/>Extras"]
 ```
 
-Phase 0 is done; Phase 1 is in progress. The task lists below each phase are the work, and each phase's exit line is its gate.
+Phases 0, 1 and 2 are done; Phase 3 is paused until a central trick database exists (#7); Phase 4 has mirror view built and the rest deferred. The task lists below each phase are the work, and each phase's exit line is its gate.
 
 **Phase 0: Green build**
 

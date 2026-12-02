@@ -10,7 +10,7 @@ See [docs/SPEC.md](docs/SPEC.md) for the spec, data model and phased plan.
 2. `cp local.properties.example local.properties` and paste the key in.
 3. Open in Android Studio and let it sync (it'll download Gradle 9.9.3 + deps; any JDK 17 or newer works, including Studio's bundled JBR). Run, or `./gradlew assembleDebug`.
 
-On first launch the app pulls the seed channels in `data/Repository.kt` (`SEED_CHANNELS`).
+On first launch nothing is imported: the app opens **Sources**, where you tick the built-in channels you want (`BUILT_IN_CHANNELS` in `data/Repository.kt`) or search for any other channel. The library refreshes on app start and with pull-to-refresh; there's no background sync.
 
 ## CI
 GitHub Actions (`.github/workflows/android.yml`) builds the debug APK on every push and pull request.
@@ -22,15 +22,17 @@ GitHub Actions (`.github/workflows/android.yml`) builds the debug APK on every p
   Signing: every build uses the same key, your `~/.android/debug.keystore`, so CI APKs install over local ones and match the API key's SHA-1. Give CI a copy once with `base64 -w0 ~/.android/debug.keystore | gh secret set SIGNING_KEYSTORE_B64`. Without that secret, CI signs with a throwaway key. Back the keystore up: if it's lost, the SHA-1 changes and installed copies can't be updated without uninstalling (which deletes saved loops).
 
 ## How it works
-- **Ingest:** `channels.list` (by @handle / id / search fallback) → uploads playlist → `playlistItems.list`, 50 per page.
-  Refresh stops at the first known video, so it's about 1 quota unit per channel.
+- **Ingest:** `channels.list` (by @handle, channel id, or search) → uploads playlist → `playlistItems.list`, 50 per page. A channel's first import resumes where it stopped; later refreshes stop at the first known video, so they cost about 1 quota unit per channel. `videos.list` (1 unit per 50 videos) adds duration, livestream details and the video's shape (vertical or horizontal).
+- **Tricks view:** `data/Classifier.kt` keeps tutorials and leaves out livestreams, vlogs, business updates, contest results and similar by title; you can move any video in or out. `data/TrickNamer.kt` groups tutorials by the trick named in their titles, across channels; "Change trick…" and rename/merge fixes are stored locally.
 - **Chapters:** timestamps in video descriptions (`1:23 Trapeze`) are parsed into ready-made loop sections.
-- **Player:** android-youtube-player 13 (wraps YouTube's own embedded player, which keeps it within YouTube's terms of service).
-  Loop = seek back to A whenever current time ≥ B.
-- **Data:** Room — `channels`, `videos`, `segments`. Descriptions are parsed for chapters at sync time and never stored; list thumbnails use the 320×180 `mqdefault` size. `segments.elementId` is reserved for linking to the trick-graph DB.
+- **Player:** android-youtube-player 13 (YouTube's own embedded player in a WebView). Every video plays fullscreen in its own orientation. Looping seeks back to A whenever the current time passes B.
+- **Overlay hack (breaks YouTube's terms):** YouTube's mobile embed flashes its own controls after every seek, which ruins short loops. `ui/YouTubeOverlayHack.kt` injects CSS to hide them. It's on by default, can be turned off from the player menu ("Hide YouTube overlay"), and is only acceptable because the app is sideloaded for personal use.
+- **Data:** Room, in `yoyo.db` on the device only: `channels`, `videos` (including resume position and manual trick), `segments` (chapters and saved loops), and `trick_aliases` (trick renames and merges). Schemas are exported to `app/schemas/`. Descriptions are parsed for chapters at sync time and never stored; list thumbnails use the 320×180 `mqdefault` size. `segments.elementId` is reserved for a future central trick database (#7).
 
 ## Player controls
-- **A / B** mark loop points at the current time; tapping B enables looping.
-- **− / +** nudge A or B by 0.5 s.
-- **0.25× / 0.5× / 1×** playback speed.
-- **Save** stores the loop with a label; tap any section to loop it.
+- **Revolution:** a guided loop in three steps: **Set A** at the current time, play on and **Set B**, then pick a speed (0.25×, 0.5×, 0.75× or 1×). Nudge A or B by 0.5 s at any step. **Save** stores the loop with a name; saving a loop you're already practising offers **Update** or **Save as new**.
+- **The controls bar** sits over the bottom of the video. Pull it up for the video's saved loops and chapters (tap one to loop it) and the menu; pull it down to hide it. While a loop runs it fades out after 3 s.
+- **Tapping the video** shows a centre play/pause button and brings the bar back; a second tap beside the button hides both.
+- **Menu:** "Mirror video (left-handed)" and "Hide YouTube overlay".
+- **Resume:** videos pick up where you left off ("Start over" to go back to the beginning). The library's "Pick up where you left off" row reopens recent loops at their last speed.
+- If YouTube won't play a video in the app, **Open in YouTube** hands it to the YouTube app.
