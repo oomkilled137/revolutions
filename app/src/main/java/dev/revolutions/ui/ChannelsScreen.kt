@@ -10,6 +10,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -31,12 +37,21 @@ private val AVATAR_IN_CARD = 72.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChannelsTab(
+    repo: Repository,
     channels: List<ChannelSummary>,
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onOpenChannel: (String) -> Unit,
     onSources: () -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    var confirmRemove by remember { mutableStateOf<Pair<ChannelSummary, Int>?>(null) }
+    confirmRemove?.let { (s, loops) ->
+        RemoveChannelDialog(s, loops, onDismiss = { confirmRemove = null }) {
+            confirmRemove = null
+            scope.launch { repo.deleteChannel(s.channel.id) }
+        }
+    }
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(150.dp),
@@ -46,23 +61,65 @@ internal fun ChannelsTab(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(channels.sortedBy { it.channel.title.lowercase() }, key = { it.channel.id }) { s ->
-                ChannelCard(s) { onOpenChannel(s.channel.id) }
+                ChannelCard(
+                    s,
+                    onClick = { onOpenChannel(s.channel.id) },
+                    onRemove = { scope.launch { confirmRemove = s to repo.loopCount(s.channel.id) } },
+                )
             }
             item(key = "add") { AddChannelCard(onSources) }
         }
     }
 }
 
+/** Tap opens the channel; long-press shows its options (for now just Remove). */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChannelCard(s: ChannelSummary, onClick: () -> Unit) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        CardBody(
-            picture = { ChannelAvatar(s.channel.thumbnailUrl, s.channel.title, AVATAR_IN_CARD) },
+private fun ChannelCard(s: ChannelSummary, onClick: () -> Unit, onRemove: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    Box {
+        Card(
+            Modifier.fillMaxWidth().clip(CardDefaults.shape).combinedClickable(
+                onClick = onClick,
+                onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
+            ),
+        ) {
+            CardBody(
+                picture = { ChannelAvatar(s.channel.thumbnailUrl, s.channel.title, AVATAR_IN_CARD) },
             title = s.channel.title,
             line1 = if (s.trickCount == 1) "1 tutorial" else "${"%,d".format(s.trickCount)} tutorials",
-            line2 = if (s.channel.backfillDone) "${"%,d".format(s.videoCount)} videos" else "Importing… ${"%,d".format(s.videoCount)} so far",
-        )
+                line2 = if (s.channel.backfillDone) "${"%,d".format(s.videoCount)} videos" else "Importing… ${"%,d".format(s.videoCount)} so far",
+            )
+        }
+        DropdownMenu(menu, { menu = false }) {
+            val red = MaterialTheme.colorScheme.error
+            DropdownMenuItem(
+                text = { Text("Remove channel", color = red) },
+                leadingIcon = { Icon(Icons.Default.Delete, null, tint = red) },
+                onClick = { menu = false; onRemove() },
+            )
+        }
     }
+}
+
+/** Confirms removing a channel: its videos, favorites and saved loops go with it. */
+@Composable
+private fun RemoveChannelDialog(s: ChannelSummary, loops: Int, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Remove ${s.channel.title}?") },
+        text = {
+            val loopText = if (loops > 0) ", and $loops saved loop${if (loops == 1) "" else "s"}" else ""
+            Text("This deletes its ${"%,d".format(s.videoCount)} videos from the phone, with their favorites and sections$loopText. Adding it again re-imports the videos, but saved loops are gone for good.")
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                Text("Remove")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

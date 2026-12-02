@@ -20,8 +20,8 @@ import dev.revolutions.data.Repository
 import kotlinx.coroutines.launch
 
 /**
- * Chooses which channels are in the library. Ticking a channel imports it in the background;
- * unticking deletes it with its videos, favorites and saved loops (after confirming).
+ * Adds channels to the library: built-ins, a YouTube search, or a pasted link. Adding imports
+ * in the background. Channels are removed from the Channels tab (long-press a card).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -34,22 +34,17 @@ fun SourcesScreen(repo: Repository, onBack: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<ChannelItem>?>(null) }
     var searching by remember { mutableStateOf(false) }
-    /** Handles or channel IDs being added right now, so their checkboxes respond immediately. */
+    /** Handles or channel IDs being added right now, so their rows respond immediately. */
     var adding by remember { mutableStateOf(setOf<String>()) }
-    var confirmRemove by remember { mutableStateOf<Pair<ChannelSummary, Int>?>(null) }
 
     val byHandle = stored.filter { it.channel.handle != null }.associateBy { it.channel.handle!!.lowercase() }
     val storedIds = stored.map { it.channel.id }.toSet()
-    val builtInHandles = BUILT_IN_CHANNELS.map { it.handle.lowercase() }.toSet()
-    val userChannels = stored.filter { it.channel.handle?.lowercase() !in builtInHandles }
 
     fun run(key: String, block: suspend () -> Unit) = scope.launch {
         adding = adding + key
         runCatching { block() }.onFailure { snack.showSnackbar(it.message ?: "Something went wrong") }
         adding = adding - key
     }
-
-    fun askRemove(s: ChannelSummary) = scope.launch { confirmRemove = s to repo.loopCount(s.channel.id) }
 
     fun search() {
         if (query.isBlank() || searching) return
@@ -102,31 +97,13 @@ fun SourcesScreen(repo: Repository, onBack: () -> Unit) {
             results?.let { found ->
                 item { SectionHeader(if (found.isEmpty()) "No channels found" else "Search results") }
                 items(found, key = { "r" + it.id }) { item ->
-                    val added = item.id in storedIds
                     ChannelRow(
                         title = item.snippet.title,
                         subtitle = item.snippet.customUrl,
                         thumbnail = item.snippet.thumbnails.listSize(),
-                        checked = added || item.id in adding,
+                        added = item.id in storedIds,
                         busy = item.id in adding,
-                        onCheckedChange = { on ->
-                            if (on) run(item.id) { repo.addFound(item) }
-                            else stored.firstOrNull { it.channel.id == item.id }?.let(::askRemove)
-                        },
-                    )
-                }
-            }
-
-            if (userChannels.isNotEmpty()) {
-                item { SectionHeader("Added by you") }
-                items(userChannels, key = { "u" + it.channel.id }) { s ->
-                    ChannelRow(
-                        title = s.channel.title,
-                        subtitle = counts(s),
-                        thumbnail = s.channel.thumbnailUrl,
-                        checked = true,
-                        busy = false,
-                        onCheckedChange = { askRemove(s) },
+                        onAdd = { run(item.id) { repo.addFound(item) } },
                     )
                 }
             }
@@ -138,53 +115,37 @@ fun SourcesScreen(repo: Repository, onBack: () -> Unit) {
                     title = s?.channel?.title ?: b.name,
                     subtitle = s?.let(::counts) ?: b.handle,
                     thumbnail = s?.channel?.thumbnailUrl,
-                    checked = s != null || b.handle in adding,
+                    added = s != null,
                     busy = b.handle in adding,
-                    onCheckedChange = { on ->
-                        if (on) run(b.handle) { repo.addBuiltIn(b) } else s?.let(::askRemove)
-                    },
+                    onAdd = { run(b.handle) { repo.addBuiltIn(b) } },
                 )
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
     }
-
-    confirmRemove?.let { (s, loops) ->
-        AlertDialog(
-            onDismissRequest = { confirmRemove = null },
-            title = { Text("Remove ${s.channel.title}?") },
-            text = {
-                val loopText = if (loops > 0) ", and $loops saved loop${if (loops == 1) "" else "s"}" else ""
-                Text("This deletes its ${"%,d".format(s.videoCount)} videos from the phone, with their favorites and sections$loopText. Adding it again re-imports the videos, but saved loops are gone for good.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmRemove = null
-                    scope.launch { repo.deleteChannel(s.channel.id) }
-                }) { Text("Remove") }
-            },
-            dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text("Cancel") } },
-        )
-    }
 }
 
 private fun counts(s: ChannelSummary) = "${"%,d".format(s.videoCount)} videos · ${"%,d".format(s.trickCount)} in Tricks"
 
+/** A channel that can be added: an Add button, or "Added" once it's in the library. */
 @Composable
 private fun ChannelRow(
     title: String,
     subtitle: String?,
     thumbnail: String?,
-    checked: Boolean,
+    added: Boolean,
     busy: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    onAdd: () -> Unit,
 ) {
     ListItem(
         leadingContent = { ChannelAvatar(thumbnail, title, 40.dp) },
         supportingContent = subtitle?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         trailingContent = {
-            if (busy) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-            else Checkbox(checked, onCheckedChange)
+            when {
+                busy -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                added -> Text("Added", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> FilledTonalButton(onClick = onAdd) { Text("Add") }
+            }
         },
     ) { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }

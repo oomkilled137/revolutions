@@ -78,9 +78,6 @@ fun HomeScreen(
         topBar = {
             TopAppBar(
                 title = { Text(tab.label) },
-                actions = {
-                    if (tab == HomeTab.Channels) IconButton(onClick = onSources) { Icon(Icons.Default.Add, "Add or remove channels") }
-                },
             )
         },
         bottomBar = {
@@ -106,7 +103,7 @@ fun HomeScreen(
                     Button(onClick = onSources) { Text("Choose channels") }
                 }
                 tab == HomeTab.Tricks -> TricksTab(repo, refreshing, ::refresh, onOpen, onOpenLoop, onOpenTrick)
-                else -> ChannelsTab(list, refreshing, ::refresh, onOpenChannel, onSources)
+                else -> ChannelsTab(repo, list, refreshing, ::refresh, onOpenChannel, onSources)
             }
         }
     }
