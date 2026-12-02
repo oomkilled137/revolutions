@@ -5,7 +5,6 @@ import android.content.pm.ActivityInfo
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -20,8 +19,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 
 /**
  * Fullscreen practice mode (F9). The video gets as much of the screen as its shape allows and
- * the controls take the strip that's left: on a 9:19.5 phone, a 16:9 video in landscape leaves
- * a side strip, and a 9:16 video in portrait leaves a strip below. Nothing is drawn over the video.
+ * the controls take a bar below it. Nothing is drawn over the video.
  */
 
 /**
@@ -50,75 +48,24 @@ fun FullscreenWindowEffect(fullscreen: Boolean, vertical: Boolean) {
     }
 }
 
-/** Compact controls for the strip beside or below the video. Wraps to fit either shape. */
+/**
+ * Compact controls for the bar under the video. In portrait: seek row, time, then the
+ * Revolution step's buttons. In landscape ([wide]) everything shares one wrapping row so the
+ * bar stays short and the video big: the idle step fits on one line, busier steps wrap to two.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FullscreenControls(
     ctrl: LoopController,
     onSave: () -> Unit,
-    /** Null when fullscreen is the only layout (vertical videos): no exit button. */
-    onExit: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    /** Narrow side strip (landscape): give the seek bar its own row. */
-    stacked: Boolean = false,
+    wide: Boolean = false,
+    /** Extra items for the end of the wide row (e.g. the "Resumed at" note). */
+    extra: @Composable () -> Unit = {},
 ) {
-    Column(
-        modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        SeekBar(ctrl, onExit, stacked)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            when (ctrl.step) {
-                RevolutionStep.Off -> {
-                    Button(onClick = ctrl::start) {
-                        Icon(Icons.Default.Loop, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Revolution")
-                    }
-                    RateCycle(ctrl)
-                }
-                RevolutionStep.SetA -> {
-                    Button(onClick = ctrl::setA) { Text("Set A at ${fmt(ctrl.time)}") }
-                    TextButton(onClick = ctrl::stop) { Text("Cancel") }
-                }
-                RevolutionStep.SetB -> {
-                    MiniNudge("A", ctrl.a, ctrl::nudgeA)
-                    Button(onClick = ctrl::setB, enabled = ctrl.canSetB) { Text("Set B at ${fmt(ctrl.time)}") }
-                    TextButton(onClick = ctrl::back) { Text("Back") }
-                }
-                RevolutionStep.Speed -> {
-                    LOOP_RATES.forEach { (r, label) ->
-                        OutlinedButton(onClick = { ctrl.chooseSpeed(r) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(label) }
-                    }
-                    MiniNudge("A", ctrl.a, ctrl::nudgeA)
-                    MiniNudge("B", ctrl.b, ctrl::nudgeB)
-                    TextButton(onClick = ctrl::back) { Text("Back") }
-                }
-                RevolutionStep.Looping -> {
-                    MiniNudge("A", ctrl.a, ctrl::nudgeA)
-                    MiniNudge("B", ctrl.b, ctrl::nudgeB)
-                    RateCycle(ctrl)
-                    OutlinedButton(onClick = onSave) { Text("Save") }
-                    FilledTonalButton(onClick = ctrl::stop) { Text("Stop") }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SeekBar(ctrl: LoopController, onExit: (() -> Unit)?, stacked: Boolean) {
     var dragging by remember { mutableStateOf<Float?>(null) }
-    val playPause = @Composable {
-        IconButton(onClick = ctrl::togglePlay) {
-            Icon(if (ctrl.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (ctrl.playing) "Pause" else "Play")
-        }
-    }
-    val exit = @Composable { if (onExit != null) IconButton(onClick = onExit) { Icon(Icons.Default.FullscreenExit, "Exit fullscreen") } }
+    val a = ctrl.a; val b = ctrl.b
+    val timeText = fmt(dragging ?: ctrl.time) + if (ctrl.looping && a != null && b != null) "  ·  loop ${fmt(a)}–${fmt(b)}" else ""
     val slider = @Composable { mod: Modifier ->
         Slider(
             value = dragging ?: ctrl.time,
@@ -128,18 +75,83 @@ private fun SeekBar(ctrl: LoopController, onExit: (() -> Unit)?, stacked: Boolea
             modifier = mod,
         )
     }
-    if (stacked) {
-        Row(verticalAlignment = Alignment.CenterVertically) { playPause(); Spacer(Modifier.weight(1f)); exit() }
-        slider(Modifier.fillMaxWidth())
+    val time = @Composable { mod: Modifier -> Text(timeText, style = MaterialTheme.typography.labelMedium, modifier = mod) }
+
+    if (wide) {
+        FlowRow(
+            modifier.padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            PlayPause(ctrl)
+            slider(Modifier.weight(1f).widthIn(min = 260.dp))
+            time(Modifier.padding(end = 6.dp))
+            StepButtons(ctrl, onSave)
+            extra()
+        }
     } else {
-        Row(verticalAlignment = Alignment.CenterVertically) { playPause(); slider(Modifier.weight(1f)); exit() }
+        Column(modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) { PlayPause(ctrl); slider(Modifier.weight(1f)) }
+            time(Modifier.padding(start = 12.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) { StepButtons(ctrl, onSave) }
+        }
     }
-    val a = ctrl.a; val b = ctrl.b
-    Text(
-        fmt(dragging ?: ctrl.time) + if (ctrl.looping && a != null && b != null) "  ·  loop ${fmt(a)}–${fmt(b)}" else "",
-        style = MaterialTheme.typography.labelMedium,
-        modifier = Modifier.padding(start = 12.dp),
-    )
+}
+
+@Composable
+private fun PlayPause(ctrl: LoopController) {
+    IconButton(onClick = ctrl::togglePlay) {
+        Icon(if (ctrl.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (ctrl.playing) "Pause" else "Play")
+    }
+}
+
+/** The current Revolution step's buttons; each is its own item in the surrounding flow row. */
+@Composable
+private fun StepButtons(ctrl: LoopController, onSave: () -> Unit) {
+    when (ctrl.step) {
+        RevolutionStep.Off -> {
+            Button(onClick = ctrl::start) {
+                Icon(Icons.Default.Loop, null)
+                Spacer(Modifier.width(6.dp))
+                Text("Revolution")
+            }
+            RateCycle(ctrl)
+        }
+        RevolutionStep.SetA -> {
+            Button(onClick = ctrl::setA) { Text("Set A at ${fmt(ctrl.time)}") }
+            TextButton(onClick = ctrl::stop) { Text("Cancel") }
+        }
+        RevolutionStep.SetB -> {
+            MiniNudge("A", ctrl.a, ctrl::nudgeA)
+            Button(onClick = ctrl::setB, enabled = ctrl.canSetB) { Text("Set B at ${fmt(ctrl.time)}") }
+            TextButton(onClick = ctrl::back) { Text("Back") }
+        }
+        RevolutionStep.Speed -> {
+            LOOP_RATES.forEach { (r, label) ->
+                OutlinedButton(onClick = { ctrl.chooseSpeed(r) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(label) }
+            }
+            // A and B stay together when the row wraps.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MiniNudge("A", ctrl.a, ctrl::nudgeA)
+                MiniNudge("B", ctrl.b, ctrl::nudgeB)
+            }
+            TextButton(onClick = ctrl::back) { Text("Back") }
+        }
+        RevolutionStep.Looping -> {
+            // A and B stay together when the row wraps.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MiniNudge("A", ctrl.a, ctrl::nudgeA)
+                MiniNudge("B", ctrl.b, ctrl::nudgeB)
+            }
+            RateCycle(ctrl)
+            OutlinedButton(onClick = onSave) { Text("Save") }
+            FilledTonalButton(onClick = ctrl::stop) { Text("Stop") }
+        }
+    }
 }
 
 /** One chip that steps through the loop speeds; saves space over four chips. */

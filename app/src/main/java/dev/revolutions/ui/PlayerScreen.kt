@@ -3,11 +3,6 @@ package dev.revolutions.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -31,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
@@ -144,24 +140,19 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
         !shapeKnown -> Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             player(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
         }
-        vertical -> VerticalPlayer(
+        // Both shapes: fullscreen in their own orientation, controls in a bar under the video that
+        // pulls up for loops and sections, or down to hide.
+        else -> SheetPlayer(
             title = video?.title.orEmpty(),
             player = { player(it) },
-            aspect = aspect ?: (9f / 16f),
+            aspect = aspect ?: if (vertical) 9f / 16f else 16f / 9f,
             controls = {
-                resumeNote()
-                FullscreenControls(ctrl, onSave = { showSave = true }, onExit = null, modifier = Modifier.fillMaxWidth())
-            },
-            menu = overflowMenu,
-            sections = sections,
-        )
-        else -> HorizontalPlayer(
-            title = video?.title.orEmpty(),
-            player = { player(it) },
-            aspect = aspect ?: (16f / 9f),
-            controls = {
-                resumeNote()
-                FullscreenControls(ctrl, onSave = { showSave = true }, onExit = null, stacked = true, modifier = Modifier.fillMaxWidth())
+                if (vertical) {
+                    resumeNote()
+                    FullscreenControls(ctrl, onSave = { showSave = true }, modifier = Modifier.fillMaxWidth())
+                } else {
+                    FullscreenControls(ctrl, onSave = { showSave = true }, wide = true, extra = { resumeNote() }, modifier = Modifier.fillMaxWidth())
+                }
             },
             menu = overflowMenu,
             sections = sections,
@@ -234,12 +225,13 @@ private fun YouTubePlayer(videoId: String, ctrl: LoopController, hideOverlay: Bo
 private const val TAG = "Player"
 
 /**
- * Vertical videos: fullscreen portrait is the player itself, so Back goes to the list. The
- * strip under the video is the top of a sheet; pulling it up shows the loops and sections.
+ * Fullscreen is the player itself, so Back goes to the list. The controls bar under the video
+ * is the top of a sheet: pulling it up shows the loops and sections, pulling it down hides it.
+ * In landscape the video shrinks to sit above the bar rather than be covered by it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun VerticalPlayer(
+private fun SheetPlayer(
     title: String,
     player: @Composable (Modifier) -> Unit,
     aspect: Float,
@@ -266,6 +258,8 @@ private fun VerticalPlayer(
         scaffoldState = sheet,
         sheetPeekHeight = peek,
         sheetDragHandle = null,
+        // Full width in landscape too (the default caps sheets at 640 dp).
+        sheetMaxWidth = Dp.Unspecified,
         sheetShape = MaterialTheme.shapes.large.copy(bottomStart = CornerSize(0), bottomEnd = CornerSize(0)),
         containerColor = Color.Black,
         sheetContent = {
@@ -353,74 +347,6 @@ private fun SectionsList(
                     },
                     modifier = Modifier.clickable { onLoop(s) },
                 ) { Text(s.label) }
-            }
-        }
-    }
-}
-
-/**
- * Horizontal videos: fullscreen landscape is the player itself, so Back goes to the list. The
- * controls take the strip beside the video; scrolling the strip shows the loops and sections.
- */
-@Composable
-private fun HorizontalPlayer(
-    title: String,
-    player: @Composable (Modifier) -> Unit,
-    aspect: Float,
-    controls: @Composable ColumnScope.() -> Unit,
-    menu: @Composable () -> Unit,
-    sections: @Composable (Modifier, () -> Unit) -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    val scroll = rememberScrollState()
-    // Swiping the strip off to the right hides it; the video grows into the space as it goes.
-    // `offset` is how far the strip has been pushed out, 0 (shown) to its full width (hidden).
-    val stripWidth = 200.dp
-    val density = LocalDensity.current
-    val widthPx = with(density) { stripWidth.toPx() }
-    val offset = remember { Animatable(0f) }
-    val hidden = offset.targetValue >= widthPx
-    val drag = rememberDraggableState { delta -> scope.launch { offset.snapTo((offset.value + delta).coerceIn(0f, widthPx)) } }
-    fun settle(velocity: Float) = scope.launch {
-        val hide = velocity > 800f || (velocity > -800f && offset.value > widthPx / 3)
-        offset.animateTo(if (hide) widthPx else 0f)
-    }
-
-    // Black behind the camera cutout margin so it reads as part of the video frame.
-    Surface(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.displayCutout)) {
-        Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxHeight().background(Color.Black), contentAlignment = Alignment.Center) {
-                player(Modifier.aspectRatio(aspect))
-                // With the strip hidden, a tap anywhere on the video brings it back.
-                if (hidden) Box(
-                    Modifier.matchParentSize().clickable(interactionSource = null, indication = null) {
-                        scope.launch { offset.animateTo(0f) }
-                    },
-                )
-            }
-            Box(
-                Modifier.width(stripWidth - with(density) { offset.value.toDp() }).fillMaxHeight().clipToBounds()
-                    .draggable(drag, Orientation.Horizontal, onDragStopped = { v -> settle(v) }),
-            ) {
-                Column(
-                    Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(stripWidth).fillMaxHeight()
-                        .verticalScroll(scroll).padding(start = 8.dp),
-                ) {
-                    controls()
-                    HorizontalDivider(Modifier.padding(top = 4.dp))
-                    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f))
-                        menu()
-                    }
-                    // Picking a loop scrolls back up to the controls.
-                    sections(Modifier) { scope.launch { scroll.animateScrollTo(0) } }
-                }
-                // Handle on the strip's edge, like the sheet's on vertical videos.
-                Box(
-                    Modifier.align(Alignment.CenterStart).padding(start = 2.dp).size(4.dp, 32.dp)
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape),
-                )
             }
         }
     }
