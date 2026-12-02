@@ -16,6 +16,7 @@ val SEED_CHANNELS = listOf(
     "@Junyilin",
     "@docpop",
     "@slusnynet",
+    "@yoyorecreation",
 )
 
 class Repository(private val dao: YoyoDao, private val api: YouTubeApi) {
