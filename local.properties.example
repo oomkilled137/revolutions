@@ -1,0 +1,2 @@
+# Copy to local.properties (Android Studio adds sdk.dir itself)
+YOUTUBE_API_KEY=your-key-here
