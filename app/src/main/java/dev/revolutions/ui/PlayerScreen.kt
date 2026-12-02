@@ -1,5 +1,7 @@
 package dev.revolutions.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -8,10 +10,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -26,6 +31,7 @@ import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.Abs
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFramePlayerOptions
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
 import android.util.Log
+import android.view.ViewGroup
 import dev.revolutions.BuildConfig
 import dev.revolutions.data.Repository
 import dev.revolutions.data.SegmentEntity
@@ -43,7 +49,30 @@ fun PlayerScreen(repo: Repository, videoId: String, onBack: () -> Unit) {
     val context = LocalContext.current
     var hideOverlay by remember { mutableStateOf(YouTubeOverlayHack.isEnabled(context)) }
     var menu by remember { mutableStateOf(false) }
-    LaunchedEffect(videoId) { video = repo.video(videoId) }
+    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    var aspect by remember { mutableStateOf<Float?>(null) }
+    var autoFullscreenDone by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(videoId) {
+        video = repo.video(videoId)
+        aspect = repo.videoAspect(videoId)
+        // Vertical videos open in fullscreen portrait by default (once per visit).
+        if (!autoFullscreenDone) {
+            autoFullscreenDone = true
+            if (aspect?.let { it < 1f } == true) fullscreen = true
+        }
+    }
+    val vertical = aspect?.let { it < 1f } == true
+    FullscreenWindowEffect(fullscreen, vertical)
+    BackHandler(enabled = fullscreen) { fullscreen = false }
+
+    // One player instance that moves between layouts, so switching doesn't reload the video.
+    // The overlay hack must be installed before the player page loads, so toggling it
+    // rebuilds the player; it resumes where it was.
+    val player = remember(videoId) {
+        movableContentOf { modifier: Modifier ->
+            key(hideOverlay) { YouTubePlayer(videoId, ctrl, hideOverlay, modifier) }
+        }
+    }
 
     // Keep the screen on for a whole practice session while a loop runs.
     val hostView = LocalView.current
@@ -53,7 +82,29 @@ fun PlayerScreen(repo: Repository, videoId: String, onBack: () -> Unit) {
         onDispose { hostView.keepScreenOn = false }
     }
 
-    Scaffold(topBar = {
+    if (fullscreen) {
+        // Black behind the camera cutout margin so it reads as part of the video frame.
+        Surface(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.displayCutout)) {
+            val controls = @Composable { mod: Modifier ->
+                FullscreenControls(ctrl, onSave = { showSave = true }, onExit = { fullscreen = false }, stacked = !vertical, modifier = mod)
+            }
+            if (vertical) {
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
+                        player(Modifier.aspectRatio(aspect ?: (9f / 16f)))
+                    }
+                    controls(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f).fillMaxHeight().background(Color.Black), contentAlignment = Alignment.Center) {
+                        player(Modifier.aspectRatio(aspect ?: (16f / 9f)))
+                    }
+                    controls(Modifier.width(184.dp).fillMaxHeight())
+                }
+            }
+        }
+    } else Scaffold(topBar = {
         TopAppBar(
             title = { Text(video?.title ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
@@ -76,10 +127,8 @@ fun PlayerScreen(repo: Repository, videoId: String, onBack: () -> Unit) {
         )
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            // The hack must be installed before the player page loads, so toggling it
-            // rebuilds the player; it resumes where it was.
-            key(hideOverlay) { YouTubePlayer(videoId, ctrl, hideOverlay) }
-            Transport(ctrl)
+            player(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+            Transport(ctrl, onFullscreen = { fullscreen = true })
             RevolutionPanel(ctrl, onSave = { showSave = true })
             HorizontalDivider()
             Text("Sections", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(12.dp, 8.dp))
@@ -121,11 +170,15 @@ fun PlayerScreen(repo: Repository, videoId: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun YouTubePlayer(videoId: String, ctrl: LoopController, hideOverlay: Boolean) {
+private fun YouTubePlayer(videoId: String, ctrl: LoopController, hideOverlay: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val view = remember {
         YouTubePlayerView(context).apply {
+            // The library forces a 16:9 height when the view's height is WRAP_CONTENT (the
+            // default inside AndroidView). MATCH_PARENT lets Compose size it, e.g. 9:16 in
+            // fullscreen portrait.
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             enableAutomaticInitialization = false
             val listener = object : AbstractYouTubePlayerListener() {
                 override fun onReady(youTubePlayer: YouTubePlayer) {
@@ -152,12 +205,12 @@ private fun YouTubePlayer(videoId: String, ctrl: LoopController, hideOverlay: Bo
         lifecycle.addObserver(view)
         onDispose { lifecycle.removeObserver(view); ctrl.player = null; view.release() }
     }
-    AndroidView({ view }, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+    AndroidView({ view }, modifier)
 }
 
 /** Play/pause and a seek bar, replacing YouTube's hidden controls. */
 @Composable
-private fun Transport(ctrl: LoopController) {
+private fun Transport(ctrl: LoopController, onFullscreen: () -> Unit) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = ctrl::togglePlay) {
@@ -173,8 +226,9 @@ private fun Transport(ctrl: LoopController) {
         Text(
             "${fmt(dragging ?: ctrl.time)} / ${fmt(ctrl.duration)}",
             style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = 8.dp),
+            modifier = Modifier.padding(start = 8.dp),
         )
+        IconButton(onClick = onFullscreen) { Icon(Icons.Default.Fullscreen, "Fullscreen") }
     }
 }
 

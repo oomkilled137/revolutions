@@ -29,7 +29,7 @@ As of 2026-12-02 the app builds, installs and plays on a Galaxy S26. "Built" mea
 | F6 | Playback speed 0.25×, 0.5×, 0.75×, 1× | Must | Built |
 | F7 | Save, name and delete loops per video | Must | Built |
 | F8 | Turn description chapter timestamps into ready-made sections | Should | Built |
-| F9 | Fullscreen practice mode in landscape and portrait. Vertically recorded videos (Shorts and other portrait uploads) open in full-screen portrait by default; aspect ratio comes from `videos.list` `player` embed size, fetched with the existing classification call at no extra quota. Controls sit outside the video area, never over the YouTube player | Should | Not started |
+| F9 | Fullscreen practice mode in landscape and portrait. Vertically recorded videos (Shorts and other portrait uploads) open in full-screen portrait by default; shape comes from `videos.list` `player` embed size (fetched during import at no extra quota, or 1 unit the first time an older video is opened). The video gets as much of the screen as its shape allows and compact controls take the leftover strip, never covering it. Outside fullscreen the app is portrait-only | Should | Built |
 | F10 | Built-in channel list in code that grows with app updates. Nothing is imported until the user ticks a channel on the Sources screen; unticking deletes the channel with its videos, favorites and saved loops, after a confirmation showing the counts | Should | Built |
 | F11 | Daily background refresh | Could | Not started |
 | F17 | Keep non-tutorial videos out of the Tricks view without deleting them. Long livestreams are detected with `videos.list` (1 unit per 50 videos); vlogs, business updates, sales, contests, reviews and similar by title rules in `data/Classifier.kt`. Shorts are kept. The user can move any video in or out of Tricks, and that choice survives re-syncs | Should | Built |
@@ -87,7 +87,7 @@ The repository pulls video lists from the Data API into Room. The player screen 
 | Table | Key fields | Notes |
 | --- | --- | --- |
 | channels | id, title, thumbnailUrl, uploadsPlaylistId, handle, origin, backfillToken, backfillDone, lastSyncedAt | One row per selected channel. `origin` is built-in or user; `handle` links a row to its built-in entry. `backfillToken`/`backfillDone` let a first import resume |
-| videos | id, channelId, title, publishedAt, thumbnailUrl, favorite, kind, userKind, durationSec, wasLive | Deleted with their channel. `kind` is the automatic tutorial/other tag; `userKind` is the user's override and is never touched by sync. Descriptions are parsed for chapters during sync and never stored; thumbnails use the 320×180 size |
+| videos | id, channelId, title, publishedAt, thumbnailUrl, favorite, kind, userKind, durationSec, wasLive, aspect | Deleted with their channel. `kind` is the automatic tutorial/other tag; `userKind` is the user's override and is never touched by sync. Descriptions are parsed for chapters during sync and never stored; thumbnails use the 320×180 size |
 | segments | id, videoId, label, startSec, endSec, source, elementId | `source` is chapter or user; a null `endSec` runs to the end of the video; `elementId` is reserved for the trick database |
 | tricks | id, name, aliases | Canonical trick names; aliases help match titles. Later sourced from the trick database |
 | video_tricks | videoId, trickId, source | `source` is auto or manual; manual links survive a re-sync |
@@ -96,7 +96,7 @@ The repository pulls video lists from the Data API into Room. The player screen 
 
 **Packages:** `data/` (API client, database, chapter parser, repository) and `ui/` (library and player screens). For now an application-level object hands out the repository instead of a dependency-injection framework.
 
-> Not yet in code: `tricks`, `video_tricks`. The schema is at version 2 (Room auto-migration from 1); schemas are exported to `app/schemas/`. The database file is still named `yoyo.db`, and `android:allowBackup` is unset (defaults to true, so Android Auto Backup can copy the database to Google Drive).
+> Not yet in code: `tricks`, `video_tricks`. The schema is at version 3 (Room auto-migrations from 1); schemas are exported to `app/schemas/`. The database file is still named `yoyo.db`, and `android:allowBackup` is unset (defaults to true, so Android Auto Backup can copy the database to Google Drive).
 
 ## Key decisions
 
@@ -145,7 +145,7 @@ Exit: the APK installs, the built-in channels import, and a video plays.
 - [x] Measure how far playback runs past B before jumping back, and tighten it if it's noticeable: 0–82 ms on a Galaxy S26, no tightening needed
 - [x] Stop YouTube's control layer covering short loops after each jump (see the terms exception under Non-functional)
 - [x] Build the guided Revolution flow: A, then B, then speed (#1), with 0.75×. Measured: a 3.0 s loop at 0.5× takes four taps and held for 60 s (10 jumps, overshoot median 34 ms, max 100 ms)
-- [ ] Fullscreen practice mode (F9): landscape, plus full-screen portrait as the default for vertically recorded videos
+- [x] Fullscreen practice mode (F9): landscape, plus full-screen portrait as the default for vertically recorded videos
 - [x] Keep the screen on while looping
 - [ ] Remember the last position in each video
 

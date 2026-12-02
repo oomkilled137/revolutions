@@ -71,6 +71,23 @@ class Repository(
     suspend fun saveSegment(s: SegmentEntity) = dao.insertSegment(s)
     suspend fun deleteSegment(s: SegmentEntity) = dao.deleteSegment(s)
 
+    /**
+     * The video's width/height ratio. Stored ones are free; otherwise one videos.list call
+     * (1 unit), saved for next time. Null if it can't be fetched (e.g. offline).
+     */
+    suspend fun videoAspect(id: String): Float? {
+        dao.video(id)?.aspect?.let { return it }
+        if (key.isBlank()) return null
+        return try {
+            api.videos(id, part = "player", key = key).items.firstOrNull()?.aspect?.also { dao.setAspect(id, it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't fetch the shape of $id", e)
+            null
+        }
+    }
+
     /** Move a video into or out of the Tricks view. Pass null to go back to the automatic choice. */
     suspend fun setInTricks(id: String, inTricks: Boolean?) = dao.setUserKind(
         id, inTricks?.let { if (it) Classifier.TUTORIAL else Classifier.OTHER },
@@ -306,7 +323,7 @@ class Repository(
                 val d = details[v.id]
                 val duration = Classifier.parseDuration(d?.contentDetails?.duration)
                 val wasLive = d?.liveStreamingDetails != null
-                dao.setKind(v.id, Classifier.classify(v.title, duration, wasLive), duration, wasLive)
+                dao.setKind(v.id, Classifier.classify(v.title, duration, wasLive), duration, wasLive, d?.aspect)
             }
         }
     }

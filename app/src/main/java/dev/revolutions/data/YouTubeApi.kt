@@ -36,11 +36,15 @@ interface YouTubeApi {
         @Query("key") key: String,
     ): ListResponse<PlaylistItem>
 
-    /** Up to 50 IDs per call, 1 unit. Used to find livestreams and video lengths. */
+    /**
+     * Up to 50 IDs per call, 1 unit whatever the parts. Used for livestreams, lengths and
+     * shape: with maxWidth set, `player` reports the embed size (1000x1778 for vertical).
+     */
     @GET("videos")
     suspend fun videos(
         @Query("id") ids: String,
-        @Query("part") part: String = "contentDetails,liveStreamingDetails",
+        @Query("part") part: String = "contentDetails,liveStreamingDetails,player",
+        @Query("maxWidth") maxWidth: Int = 1000,
         @Query("maxResults") maxResults: Int = 50,
         @Query("key") key: String,
     ): ListResponse<VideoItem>
@@ -120,7 +124,11 @@ private fun signingCertSha1(context: Context): String? {
     val contentDetails: VideoContentDetails? = null,
     /** Present only for videos that were broadcast live (or premiered). */
     val liveStreamingDetails: kotlinx.serialization.json.JsonObject? = null,
-)
+    val player: VideoPlayerInfo? = null,
+) {
+    val aspect get() = player?.let { p -> if (p.embedWidth != null && (p.embedHeight ?: 0) > 0) p.embedWidth.toFloat() / p.embedHeight!! else null }
+}
+@Serializable data class VideoPlayerInfo(val embedWidth: Int? = null, val embedHeight: Int? = null)
 @Serializable data class VideoContentDetails(val duration: String? = null)
 
 @Serializable data class SearchItem(val id: SearchId)
