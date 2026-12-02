@@ -30,9 +30,11 @@ android {
         targetSdk = 37
         // The commit count numbers every build, so each one is newer than the last: Android
         // only installs an update with a higher versionCode, and Obtainium compares the release
-        // tag (v0.1.<count>, made by CI from the same count) with versionName.
+        // tag (v0.1.<count>, made by CI from the same count) with versionName. Branch
+        // prereleases add "-<branch>" (REVOLUTIONS_VERSION_SUFFIX, set by CI) so the name
+        // matches their tag too.
         versionCode = buildNumber
-        versionName = "0.1.$buildNumber"
+        versionName = "0.1.$buildNumber" + providers.environmentVariable("REVOLUTIONS_VERSION_SUFFIX").getOrElse("")
         buildConfigField("String", "YOUTUBE_API_KEY", "\"${localProps.getProperty("YOUTUBE_API_KEY", "")}\"")
     }
 

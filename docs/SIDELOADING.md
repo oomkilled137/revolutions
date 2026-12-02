@@ -46,6 +46,15 @@ adb install -r revolutions-0.1.<number>.apk
 
 `-r` replaces the installed version and keeps its data.
 
+## Test builds from a branch
+
+Every push to a branch other than `main` publishes a **prerelease** on the Releases page, named `Revolutions 0.1.<number>-<branch> (test build from <branch>)`. Use one to try a change on your phone before it's merged.
+
+- **By hand:** open the [Releases page](https://github.com/oomkilled137/revolutions/releases), find the branch's prerelease, and install its APK as above. It installs over your current copy and keeps your data.
+- **With Obtainium:** open Revolutions in Obtainium, tap the settings (cog) at the bottom, and turn on **Include prereleases**. Obtainium then offers whichever build is newest, test or not. Turn it off again to follow only `main`.
+
+Each branch keeps only its newest prerelease, and its prereleases are deleted when the branch is. Once a branch is merged, the next release from `main` has a higher number and installs over the test build. A test build from a branch with more commits than `main` has yet can be numbered higher than the next release; Android then refuses that release as a downgrade ("Can't downgrade", below) until `main` catches up, or you uninstall first.
+
 ## Allowing installs
 
 Android blocks installs from anywhere but the Play Store until you allow it per app. When it asks, tap **Settings**, turn on **Allow from this source**, and go back. To find it later: **Settings → Apps → Special app access → Install unknown apps** (Samsung: **Settings → Apps → ⋮ → Special access → Install unknown apps**), then pick the app doing the installing (Obtainium, Chrome, Files).
@@ -66,4 +75,5 @@ Google Play Protect may warn that the app is from an unknown developer or offer 
 
 - The version is `0.1.<commit count>` (see `app/build.gradle.kts`), so each release is newer than the last. Android needs a higher `versionCode` to update, and Obtainium compares the release tag (`v0.1.<count>`) with the installed version.
 - The APK is signed with the shared key from the `SIGNING_KEYSTORE_B64` secret, so every release installs over the previous one.
+- A push to any other branch publishes a **prerelease** instead, tagged `v0.1.<count>-<branch>` (the branch name lowercased, other characters turned into dashes, at most 40 characters), with the same suffix on the app's `versionName`. Obtainium and `releases/latest` skip prereleases unless asked. Publishing deletes the branch's older prereleases, and `.github/workflows/prerelease-cleanup.yml` deletes the rest (with their tags) when the branch is deleted.
 - The YouTube API key comes from the `YOUTUBE_API_KEY` secret and is built into the APK. It's restricted to the YouTube Data API v3. Moving it to a small server so it isn't in the APK is planned ([#8](https://github.com/oomkilled137/revolutions/issues/8)).
