@@ -1,6 +1,11 @@
 package dev.revolutions.data
 
-import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.pm.Signature
+import android.os.Build
+import java.security.MessageDigest
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -11,7 +16,7 @@ import retrofit2.http.Query
 
 /**
  * YouTube Data API v3. Quota costs (default 10k units/day):
- *   channels.list = 1, playlistItems.list = 1, search.list = 100 (only used as a fallback).
+ *   channels.list = 1, playlistItems.list = 1, videos.list = 1, search.list = 100 (only used as a fallback).
  */
 interface YouTubeApi {
     @GET("channels")
@@ -31,6 +36,15 @@ interface YouTubeApi {
         @Query("key") key: String,
     ): ListResponse<PlaylistItem>
 
+    /** Up to 50 IDs per call, 1 unit. Used to find livestreams and video lengths. */
+    @GET("videos")
+    suspend fun videos(
+        @Query("id") ids: String,
+        @Query("part") part: String = "contentDetails,liveStreamingDetails",
+        @Query("maxResults") maxResults: Int = 50,
+        @Query("key") key: String,
+    ): ListResponse<VideoItem>
+
     @GET("search")
     suspend fun searchChannels(
         @Query("q") q: String,
@@ -41,16 +55,42 @@ interface YouTubeApi {
     ): ListResponse<SearchItem>
 
     companion object {
-        fun create(): YouTubeApi {
+        fun create(context: Context): YouTubeApi {
             val json = Json { ignoreUnknownKeys = true }
+            val pkg = context.packageName
+            val cert = signingCertSha1(context)
+            // An API key restricted to Android apps only accepts requests that name the calling
+            // app. Google's client libraries send these headers; plain OkHttp has to add them.
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val req = chain.request().newBuilder().header("X-Android-Package", pkg)
+                    if (cert != null) req.header("X-Android-Cert", cert)
+                    chain.proceed(req.build())
+                }
+                .build()
             return Retrofit.Builder()
                 .baseUrl("https://www.googleapis.com/youtube/v3/")
-                .client(OkHttpClient())
+                .client(client)
                 .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
                 .build()
                 .create(YouTubeApi::class.java)
         }
     }
+}
+
+/** SHA-1 of the APK's signing certificate as uppercase hex without colons, the form Google expects. */
+private fun signingCertSha1(context: Context): String? {
+    val pm = context.packageManager
+    val signers: Array<Signature>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            .signingInfo?.apkContentsSigners
+    } else {
+        @Suppress("DEPRECATION")
+        pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES).signatures
+    }
+    val sig = signers?.firstOrNull() ?: return null
+    return MessageDigest.getInstance("SHA-1").digest(sig.toByteArray())
+        .joinToString("") { "%02X".format(it) }
 }
 
 @Serializable data class ListResponse<T>(val items: List<T> = emptyList(), val nextPageToken: String? = null)
@@ -74,6 +114,14 @@ interface YouTubeApi {
     val thumbnails: Thumbs = Thumbs(),
 )
 @Serializable data class PlaylistContentDetails(val videoId: String, val videoPublishedAt: String? = null)
+
+@Serializable data class VideoItem(
+    val id: String,
+    val contentDetails: VideoContentDetails? = null,
+    /** Present only for videos that were broadcast live (or premiered). */
+    val liveStreamingDetails: kotlinx.serialization.json.JsonObject? = null,
+)
+@Serializable data class VideoContentDetails(val duration: String? = null)
 
 @Serializable data class SearchItem(val id: SearchId)
 @Serializable data class SearchId(val channelId: String? = null)

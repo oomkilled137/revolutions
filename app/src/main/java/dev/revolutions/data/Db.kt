@@ -11,6 +11,12 @@ data class ChannelEntity(
     val thumbnailUrl: String?,
     val uploadsPlaylistId: String,
     val lastSyncedAt: Long = 0,
+    /** The @handle a built-in channel was resolved from; null for user-added channels. */
+    val handle: String? = null,
+    @ColumnInfo(defaultValue = "user") val origin: String = "user", // "builtin" | "user"
+    /** Resume point for the first full import; survives the app being closed mid-import. */
+    val backfillToken: String? = null,
+    @ColumnInfo(defaultValue = "0") val backfillDone: Boolean = false,
 )
 
 @Entity(
@@ -25,6 +31,23 @@ data class VideoEntity(
     val publishedAt: String,
     val thumbnailUrl: String?,
     val favorite: Boolean = false,
+    /** [Classifier.TUTORIAL] or [Classifier.OTHER]; null until classified. */
+    val kind: String? = null,
+    /** The user's override of [kind]; never touched by sync. */
+    val userKind: String? = null,
+    val durationSec: Int? = null,
+    @ColumnInfo(defaultValue = "0") val wasLive: Boolean = false,
+) {
+    val inTricks get() = (userKind ?: kind) == Classifier.TUTORIAL
+}
+
+data class VideoTitle(val id: String, val title: String)
+
+/** A stored channel with its counts, for the Sources screen. */
+data class ChannelSummary(
+    @Embedded val channel: ChannelEntity,
+    val videoCount: Int,
+    val trickCount: Int,
 )
 
 /**
@@ -54,13 +77,37 @@ interface YoyoDao {
     @Query("SELECT * FROM channels")
     suspend fun channelsOnce(): List<ChannelEntity>
 
+    @Query(
+        """SELECT c.*,
+             (SELECT COUNT(*) FROM videos v WHERE v.channelId = c.id) AS videoCount,
+             (SELECT COUNT(*) FROM videos v WHERE v.channelId = c.id
+                AND COALESCE(v.userKind, v.kind) = 'tutorial') AS trickCount
+           FROM channels c ORDER BY c.title"""
+    )
+    fun channelSummaries(): Flow<List<ChannelSummary>>
+
+    /** Saved loops (user segments) on a channel's videos; shown before deleting the channel. */
+    @Query(
+        """SELECT COUNT(*) FROM segments s JOIN videos v ON s.videoId = v.id
+           WHERE v.channelId = :channelId AND s.source = 'user'"""
+    )
+    suspend fun loopCount(channelId: String): Int
+
     @Upsert suspend fun upsertChannel(c: ChannelEntity)
     @Query("DELETE FROM channels WHERE id = :id") suspend fun deleteChannel(id: String)
     @Query("UPDATE channels SET lastSyncedAt = :t WHERE id = :id") suspend fun markSynced(id: String, t: Long)
+    @Query("UPDATE channels SET backfillToken = :token, backfillDone = :done WHERE id = :id")
+    suspend fun setBackfill(id: String, token: String?, done: Boolean)
+    @Query("UPDATE channels SET handle = :handle, origin = :origin WHERE id = :id")
+    suspend fun setOrigin(id: String, handle: String?, origin: String)
+    @Query("SELECT handle FROM channels WHERE handle IS NOT NULL") suspend fun handles(): List<String>
+    @Query("SELECT EXISTS(SELECT 1 FROM channels WHERE id = :id)") suspend fun hasChannel(id: String): Boolean
 
+    /** No channel: the Tricks view (tutorials only). A channel: every video from it. */
     @Query(
         """SELECT * FROM videos
-           WHERE (:channelId IS NULL OR channelId = :channelId)
+           WHERE (CASE WHEN :channelId IS NULL THEN COALESCE(userKind, kind) = 'tutorial'
+                       ELSE channelId = :channelId END)
              AND (:onlyFav = 0 OR favorite = 1)
              AND title LIKE '%' || :q || '%'
            ORDER BY publishedAt DESC"""
@@ -71,6 +118,11 @@ interface YoyoDao {
     @Query("SELECT EXISTS(SELECT 1 FROM videos WHERE id = :id)") suspend fun hasVideo(id: String): Boolean
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertVideos(v: List<VideoEntity>)
     @Query("UPDATE videos SET favorite = NOT favorite WHERE id = :id") suspend fun toggleFavorite(id: String)
+    @Query("SELECT id, title FROM videos WHERE kind IS NULL LIMIT :limit")
+    suspend fun unclassified(limit: Int): List<VideoTitle>
+    @Query("UPDATE videos SET kind = :kind, durationSec = :durationSec, wasLive = :wasLive WHERE id = :id")
+    suspend fun setKind(id: String, kind: String, durationSec: Int?, wasLive: Boolean)
+    @Query("UPDATE videos SET userKind = :userKind WHERE id = :id") suspend fun setUserKind(id: String, userKind: String?)
 
     @Query("SELECT * FROM segments WHERE videoId = :videoId ORDER BY startSec")
     fun segments(videoId: String): Flow<List<SegmentEntity>>
@@ -79,7 +131,11 @@ interface YoyoDao {
     @Delete suspend fun deleteSegment(s: SegmentEntity)
 }
 
-@Database(entities = [ChannelEntity::class, VideoEntity::class, SegmentEntity::class], version = 1)
+@Database(
+    entities = [ChannelEntity::class, VideoEntity::class, SegmentEntity::class],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 abstract class YoyoDb : RoomDatabase() {
     abstract fun dao(): YoyoDao
 

@@ -13,104 +13,184 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
+import dev.revolutions.data.Classifier
 import dev.revolutions.data.Repository
+import dev.revolutions.data.SyncStatus
+import dev.revolutions.data.VideoEntity
 import kotlinx.coroutines.launch
 
+/**
+ * Two views share this screen: Tricks (no channel selected, tutorials from every channel) and a
+ * channel view (every video from one channel, including ones kept out of Tricks).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(repo: Repository, onOpen: (String) -> Unit) {
+fun LibraryScreen(repo: Repository, onOpen: (String) -> Unit, onSources: () -> Unit) {
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
-    var busy by remember { mutableStateOf(false) }
     var channelFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var onlyFav by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var showAdd by remember { mutableStateOf(false) }
 
-    val channels by repo.channels.collectAsState(initial = emptyList())
+    val status by repo.status.collectAsState()
+    val loadedChannels by repo.channels.collectAsState(initial = null)
+    val channels = loadedChannels.orEmpty()
+    // First launch: nothing is imported until sources are chosen, so go straight there once.
+    var offeredSources by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(loadedChannels) {
+        if (loadedChannels?.isEmpty() == true && !offeredSources) { offeredSources = true; onSources() }
+    }
     val videos by remember(channelFilter, query, onlyFav) {
         repo.videos(channelFilter, query, onlyFav)
-    }.collectAsState(initial = emptyList())
-
-    fun task(block: suspend () -> String) = scope.launch {
-        busy = true
-        val msg = runCatching { block() }.getOrElse { it.message ?: "Error" }
-        busy = false
-        snack.showSnackbar(msg)
+    }.collectAsState(initial = null)
+    val channelTitle = channels.firstOrNull { it.id == channelFilter }?.title
+    // A removed channel can't stay selected.
+    LaunchedEffect(loadedChannels) {
+        if (loadedChannels != null && channelFilter != null && channels.none { it.id == channelFilter }) channelFilter = null
     }
-
-    LaunchedEffect(Unit) { task { repo.seedIfEmpty(); "Library ready" } }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Revolutions") },
+                title = { Text(channelTitle ?: "Revolutions", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
-                    IconButton(onClick = { task { "${repo.syncAll()} new videos" } }, enabled = !busy) {
+                    IconButton(onClick = repo::syncInBackground, enabled = !status.running) {
                         Icon(Icons.Default.Refresh, "Refresh")
                     }
-                    IconButton(onClick = { showAdd = true }) { Icon(Icons.Default.Add, "Add channel") }
+                    IconButton(onClick = onSources) { Icon(Icons.Default.Subscriptions, "Sources") }
                 },
             )
         },
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            SyncStatusLine(status)
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
-                placeholder = { Text("Search tricks") },
+                placeholder = { Text(if (channelTitle != null) "Search $channelTitle" else "Search tricks") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             )
             LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { FilterChip(onlyFav, { onlyFav = !onlyFav }, label = { Text("★") }) }
-                item { FilterChip(channelFilter == null, { channelFilter = null }, label = { Text("All") }) }
+                item { FilterChip(channelFilter == null, { channelFilter = null }, label = { Text("Tricks") }) }
                 items(channels, key = { it.id }) { ch ->
                     FilterChip(channelFilter == ch.id, { channelFilter = ch.id }, label = { Text(ch.title) })
                 }
             }
-            LazyColumn(Modifier.fillMaxSize()) {
-                items(videos, key = { it.id }) { v ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onOpen(v.id) }.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AsyncImage(
-                            model = v.thumbnailUrl, contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.width(128.dp).aspectRatio(16f / 9f),
+            val list = videos
+            if (loadedChannels?.isEmpty() == true) {
+                Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Pick the channels you want to learn from.", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = onSources) { Text("Choose sources") }
+                }
+            } else if (list != null && list.isEmpty()) {
+                EmptyState(
+                    when {
+                        status.running -> "Importing videos. They'll appear here as they arrive."
+                        query.isNotBlank() -> "Nothing matches \"$query\"."
+                        onlyFav -> "No favorites here yet."
+                        channelFilter != null -> "No videos from this channel yet."
+                        else -> "No tricks yet. Pull in videos with Refresh, or add sources."
+                    },
+                )
+            } else {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(list.orEmpty(), key = { it.id }) { v ->
+                        VideoRow(
+                            v,
+                            showTricksState = channelFilter != null,
+                            onOpen = { onOpen(v.id) },
+                            onFavorite = { scope.launch { repo.toggleFavorite(v.id) } },
+                            onSetInTricks = { inTricks -> scope.launch { repo.setInTricks(v.id, inTricks) } },
                         )
-                        Text(
-                            v.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
-                        )
-                        IconButton(onClick = { scope.launch { repo.toggleFavorite(v.id) } }) {
-                            Icon(if (v.favorite) Icons.Default.Star else Icons.Outlined.StarBorder, "Favorite")
-                        }
                     }
                 }
             }
         }
     }
+}
 
-    if (showAdd) {
-        var input by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showAdd = false },
-            title = { Text("Add channel") },
-            text = {
-                OutlinedTextField(input, { input = it }, singleLine = true,
-                    placeholder = { Text("@handle, channel URL, or name") })
-            },
-            confirmButton = {
-                TextButton(onClick = { showAdd = false; task { "Added ${repo.addChannel(input)}" } }) { Text("Add") }
-            },
-            dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } },
+/** A thin, non-blocking line under the top bar while syncing, or the last sync problem. */
+@Composable
+private fun SyncStatusLine(status: SyncStatus) {
+    if (!status.running && status.message == null) return
+    Column(Modifier.fillMaxWidth()) {
+        val progress = status.progress
+        if (status.running) {
+            if (progress != null) LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
+            else LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        status.message?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (status.running) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun VideoRow(
+    v: VideoEntity,
+    showTricksState: Boolean,
+    onOpen: () -> Unit,
+    onFavorite: () -> Unit,
+    onSetInTricks: (Boolean?) -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // In a channel view, videos kept out of Tricks are dimmed but still openable.
+        val dim = if (showTricksState && !v.inTricks) 0.55f else 1f
+        AsyncImage(
+            model = v.thumbnailUrl, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.width(128.dp).aspectRatio(16f / 9f).alpha(dim),
         )
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp).alpha(dim)) {
+            Text(v.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (showTricksState && !v.inTricks) {
+                Text("Not in Tricks", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        IconButton(onClick = onFavorite) {
+            Icon(if (v.favorite) Icons.Default.Star else Icons.Outlined.StarBorder, "Favorite")
+        }
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+            DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text(if (v.inTricks) "Remove from Tricks" else "Add to Tricks") },
+                    onClick = { menu = false; onSetInTricks(!v.inTricks) },
+                )
+                if (v.userKind != null) {
+                    val auto = if (v.kind == Classifier.TUTORIAL) "in Tricks" else "out of Tricks"
+                    DropdownMenuItem(
+                        text = { Text("Reset (automatic: $auto)") },
+                        onClick = { menu = false; onSetInTricks(null) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(text: String) {
+    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+        Text(text, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

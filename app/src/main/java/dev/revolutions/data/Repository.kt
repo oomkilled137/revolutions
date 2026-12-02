@@ -1,55 +1,180 @@
 package dev.revolutions.data
 
+import android.util.Log
 import dev.revolutions.BuildConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** A channel offered on the Sources screen. Nothing is imported until the user ticks it. */
+data class BuiltInChannel(val handle: String, val name: String)
 
 /**
- * Built-in channels, by @handle. Each resolves with channels.list?forHandle (1 quota unit).
- * A handle that doesn't resolve is skipped on first run rather than failing the whole import.
+ * Built-in channels, by @handle. Ticking one resolves it with channels.list?forHandle (1 unit)
+ * and imports its uploads. App updates can add entries here; nothing is imported automatically.
  */
-val SEED_CHANNELS = listOf(
-    "@yoyostorerewind",
-    "@g2jake",
-    "@yotricks",
-    "@mrmatio",
-    "@offsetyoyo",
-    "@noel_vermillion",
-    "@Junyilin",
-    "@docpop",
-    "@slusnynet",
-    "@yoyorecreation",
+val BUILT_IN_CHANNELS = listOf(
+    BuiltInChannel("@yoyostorerewind", "Yo-Yo Store REWIND"),
+    BuiltInChannel("@g2jake", "Jacob Gross"),
+    BuiltInChannel("@yotricks", "YoTricks"),
+    BuiltInChannel("@mrmatio", "mrmatio"),
+    BuiltInChannel("@offsetyoyo", "OFFSET yoyo"),
+    BuiltInChannel("@noel_vermillion", "Noel Vermillion"),
+    BuiltInChannel("@Junyilin", "Junyi Lin"),
+    BuiltInChannel("@docpop", "Doc Pop"),
+    BuiltInChannel("@slusnynet", "SLUSNY yoyoshop"),
+    BuiltInChannel("@yoyorecreation", "Yoyorecreation"),
 )
 
-class Repository(private val dao: YoyoDao, private val api: YouTubeApi) {
+/** What the background sync is doing, for the library's status line. */
+data class SyncStatus(
+    val running: Boolean = false,
+    val message: String? = null,
+    /** 0..1 while importing channels, null when there's nothing to measure. */
+    val progress: Float? = null,
+)
+
+/**
+ * Owns all YouTube syncing. Work runs in [scope] (the application's scope), so it keeps going
+ * when the user leaves the library screen, and every step is saved as it goes so a sync that
+ * is interrupted (app closed, no network) picks up where it stopped on the next launch.
+ */
+class Repository(
+    private val dao: YoyoDao,
+    private val api: YouTubeApi,
+    private val scope: CoroutineScope,
+) {
     private val key = BuildConfig.YOUTUBE_API_KEY
+    private val syncLock = Mutex()
+    private val _status = MutableStateFlow(SyncStatus())
+    val status: StateFlow<SyncStatus> = _status.asStateFlow()
 
     val channels = dao.channels()
+    val channelSummaries = dao.channelSummaries()
     fun videos(channelId: String?, q: String, onlyFav: Boolean) = dao.videos(channelId, q, onlyFav)
     fun segments(videoId: String) = dao.segments(videoId)
     suspend fun video(id: String) = dao.video(id)
     suspend fun toggleFavorite(id: String) = dao.toggleFavorite(id)
+    /** Deletes a channel with its videos, favorites, sections and saved loops (cascading). */
     suspend fun deleteChannel(id: String) = dao.deleteChannel(id)
+    suspend fun loopCount(channelId: String) = dao.loopCount(channelId)
     suspend fun saveSegment(s: SegmentEntity) = dao.insertSegment(s)
     suspend fun deleteSegment(s: SegmentEntity) = dao.deleteSegment(s)
 
-    suspend fun seedIfEmpty() {
-        if (dao.channelsOnce().isNotEmpty()) return
-        SEED_CHANNELS.forEach { runCatching { addChannel(it) } }
+    /** Move a video into or out of the Tricks view. Pass null to go back to the automatic choice. */
+    suspend fun setInTricks(id: String, inTricks: Boolean?) = dao.setUserKind(
+        id, inTricks?.let { if (it) Classifier.TUTORIAL else Classifier.OTHER },
+    )
+
+    /** Starts (or joins) a full sync in the background. Safe to call repeatedly. */
+    fun syncInBackground() {
+        scope.launch { runSync() }
     }
 
-    /** Resolve input → channel, store it, and pull its uploads. Returns channel title. */
-    suspend fun addChannel(input: String): String {
-        check(key.isNotBlank()) { "Set YOUTUBE_API_KEY in local.properties" }
-        val item = resolveChannel(input.trim()) ?: error("No channel found for \"$input\"")
-        val ch = ChannelEntity(
-            id = item.id,
-            title = item.snippet.title,
-            thumbnailUrl = item.snippet.thumbnails.listSize(),
-            uploadsPlaylistId = item.contentDetails.relatedPlaylists.uploads,
-        )
-        dao.upsertChannel(ch)
-        sync(ch)
-        return ch.title
+    /** Resolves a built-in channel by handle, stores it and starts importing its videos. */
+    suspend fun addBuiltIn(channel: BuiltInChannel) {
+        requireKey()
+        val item = api.channels(forHandle = channel.handle, key = key).items.firstOrNull()
+            ?: error("${channel.name} wasn't found on YouTube")
+        if (dao.hasChannel(item.id)) dao.setOrigin(item.id, channel.handle, ORIGIN_BUILTIN)
+        else dao.upsertChannel(item.toEntity(handle = channel.handle, origin = ORIGIN_BUILTIN))
+        syncInBackground()
     }
+
+    /**
+     * Finds channels for the Sources screen. A link, channel ID or @handle is looked up directly
+     * (1 unit); anything else is a YouTube search (100 units), so call this on submit only.
+     */
+    suspend fun findChannels(input: String): List<ChannelItem> {
+        requireKey()
+        val q = input.trim()
+        if (q.isEmpty()) return emptyList()
+        val looksExact = q.startsWith("@") || q.contains("youtube.com") || Regex("""^UC[\w-]{22}$""").matches(q)
+        if (looksExact) return listOfNotNull(resolveChannel(q))
+        val ids = api.searchChannels(q = q, maxResults = 10, key = key).items.mapNotNull { it.id.channelId }
+        if (ids.isEmpty()) return emptyList()
+        val byId = api.channels(id = ids.joinToString(","), key = key).items.associateBy { it.id }
+        return ids.mapNotNull(byId::get) // keep YouTube's relevance order
+    }
+
+    /** Stores a channel found by [findChannels] as user-added and starts importing it. */
+    suspend fun addFound(item: ChannelItem) {
+        if (!dao.hasChannel(item.id)) dao.upsertChannel(item.toEntity())
+        syncInBackground()
+    }
+
+    private fun requireKey() = check(key.isNotBlank()) { "Set YOUTUBE_API_KEY in local.properties" }
+
+    private suspend fun runSync() {
+        if (key.isBlank()) {
+            _status.value = SyncStatus(message = "Set YOUTUBE_API_KEY in local.properties")
+            return
+        }
+        if (!syncLock.tryLock()) return // a sync is already running; it will cover this request
+        try {
+            val all = dao.channelsOnce()
+            if (all.isEmpty()) { _status.value = SyncStatus(); return }
+            _status.value = SyncStatus(running = true, message = "Checking for new videos…")
+
+            // New videos on channels that are fully imported: usually one call each.
+            for (ch in all.filter { it.backfillDone }) step { syncNew(ch) }
+
+            // Channels still importing: newest page of each first so every channel shows up
+            // quickly, then the rest of their history.
+            val importing = all.filter { !it.backfillDone }
+            importing.forEachIndexed { i, ch ->
+                if (ch.backfillToken == null) {
+                    report("Importing ${ch.title}", i, importing.size)
+                    step { backfillPage(ch, null) }
+                }
+            }
+            // Videos stored before classification existed (or by an interrupted sync).
+            classifyPending()
+            for ((i, ch) in importing.withIndex()) {
+                report("Importing ${ch.title}", i, importing.size)
+                step { backfillRest(ch.id) }
+            }
+
+            classifyPending()
+            _status.value = SyncStatus()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Sync failed", e)
+            _status.value = SyncStatus(message = "Sync stopped: ${e.message ?: "network error"}. It will resume next time.")
+        } finally {
+            syncLock.unlock()
+        }
+    }
+
+    private fun report(message: String, done: Int, total: Int) {
+        _status.value = SyncStatus(running = true, message = "$message (${done + 1} of $total)", progress = done.toFloat() / total)
+    }
+
+    /** Runs one channel's step; a failure is logged and skipped so the other channels still sync. */
+    private suspend fun step(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Channel sync step failed", e)
+        }
+    }
+
+    private fun ChannelItem.toEntity(handle: String? = null, origin: String = ORIGIN_USER) = ChannelEntity(
+        id = id,
+        title = snippet.title,
+        thumbnailUrl = snippet.thumbnails.listSize(),
+        uploadsPlaylistId = contentDetails.relatedPlaylists.uploads,
+        handle = handle,
+        origin = origin,
+    )
 
     private suspend fun resolveChannel(input: String): ChannelItem? {
         val idFromUrl = Regex("""(UC[\w-]{22})""").find(input)?.value
@@ -66,43 +191,94 @@ class Repository(private val dao: YoyoDao, private val api: YouTubeApi) {
         }
     }
 
-    suspend fun syncAll(): Int = dao.channelsOnce().sumOf { runCatching { sync(it) }.getOrDefault(0) }
+    /** Continues a channel's first import from its saved page until the end of its uploads. */
+    private suspend fun backfillRest(channelId: String) {
+        var ch = dao.channelsOnce().first { it.id == channelId }
+        while (!ch.backfillDone) {
+            backfillPage(ch, ch.backfillToken)
+            ch = dao.channelsOnce().first { it.id == channelId }
+        }
+        dao.markSynced(ch.id, System.currentTimeMillis())
+    }
+
+    /** One page of the first import. Videos already stored are skipped, not treated as the end. */
+    private suspend fun backfillPage(ch: ChannelEntity, token: String?) {
+        val next = storePage(ch, token, stopAtKnown = false).nextToken
+        dao.setBackfill(ch.id, next, done = next == null)
+    }
 
     /**
-     * Pages the uploads playlist (newest first) and stops at the first video we already have,
+     * Pages the uploads playlist (newest first) and stops at the first video already stored,
      * so a routine refresh is usually a single 1-unit call per channel.
      */
-    suspend fun sync(ch: ChannelEntity): Int {
+    private suspend fun syncNew(ch: ChannelEntity) {
         var token: String? = null
-        var added = 0
         do {
-            val page = api.playlistItems(ch.uploadsPlaylistId, token, key = key)
-            val fresh = mutableListOf<VideoEntity>()
-            val chapters = mutableListOf<SegmentEntity>()
-            var hitKnown = false
-            for (it in page.items) {
-                val vid = it.contentDetails.videoId
-                if (dao.hasVideo(vid)) { hitKnown = true; break }
-                if (it.snippet.title == "Private video" || it.snippet.title == "Deleted video") continue
-                fresh += VideoEntity(
-                    id = vid,
-                    channelId = ch.id,
-                    title = it.snippet.title,
-                    publishedAt = it.contentDetails.videoPublishedAt ?: it.snippet.publishedAt,
-                    thumbnailUrl = it.snippet.thumbnails.listSize(),
-                )
-                // Descriptions are only needed for chapters: parse here, never store them
-                // (they'd be ~75% of the database). Re-fetch if chapter parsing changes.
-                ChapterParser.parse(it.snippet.description).mapTo(chapters) { c ->
-                    SegmentEntity(videoId = vid, label = c.label, startSec = c.start, endSec = c.end, source = "chapter")
-                }
-            }
-            dao.insertVideos(fresh)
-            dao.insertSegments(chapters)
-            added += fresh.size
-            token = page.nextPageToken
-        } while (token != null && !hitKnown)
+            val page = storePage(ch, token, stopAtKnown = true)
+            token = page.nextToken
+        } while (token != null && !page.hitKnown)
         dao.markSynced(ch.id, System.currentTimeMillis())
-        return added
+    }
+
+    private class PageResult(val nextToken: String?, val hitKnown: Boolean)
+
+    private suspend fun storePage(ch: ChannelEntity, token: String?, stopAtKnown: Boolean): PageResult {
+        val page = api.playlistItems(ch.uploadsPlaylistId, token, key = key)
+        val fresh = mutableListOf<VideoEntity>()
+        val chapters = mutableListOf<SegmentEntity>()
+        var hitKnown = false
+        for (it in page.items) {
+            val vid = it.contentDetails.videoId
+            if (dao.hasVideo(vid)) {
+                hitKnown = true
+                if (stopAtKnown) break else continue
+            }
+            if (it.snippet.title == "Private video" || it.snippet.title == "Deleted video") continue
+            fresh += VideoEntity(
+                id = vid,
+                channelId = ch.id,
+                title = it.snippet.title,
+                publishedAt = it.contentDetails.videoPublishedAt ?: it.snippet.publishedAt,
+                thumbnailUrl = it.snippet.thumbnails.listSize(),
+            )
+            // Descriptions are only needed for chapters: parse here, never store them
+            // (they'd be ~75% of the database). Re-fetch if chapter parsing changes.
+            ChapterParser.parse(it.snippet.description).mapTo(chapters) { c ->
+                SegmentEntity(videoId = vid, label = c.label, startSec = c.start, endSec = c.end, source = "chapter")
+            }
+        }
+        dao.insertVideos(fresh)
+        dao.insertSegments(chapters)
+        classify(fresh.map { VideoTitle(it.id, it.title) })
+        return PageResult(page.nextPageToken, hitKnown)
+    }
+
+    /** Classifies anything left unclassified, e.g. videos stored before classification existed. */
+    private suspend fun classifyPending() {
+        while (true) {
+            val batch = dao.unclassified(50)
+            if (batch.isEmpty()) return
+            _status.value = SyncStatus(running = true, message = "Sorting tutorials from other videos…")
+            classify(batch)
+        }
+    }
+
+    /** One videos.list call (1 unit) per 50 videos, to spot livestreams. */
+    private suspend fun classify(videos: List<VideoTitle>) {
+        for (chunk in videos.chunked(50)) {
+            val details = api.videos(chunk.joinToString(",") { it.id }, key = key).items.associateBy { it.id }
+            for (v in chunk) {
+                val d = details[v.id]
+                val duration = Classifier.parseDuration(d?.contentDetails?.duration)
+                val wasLive = d?.liveStreamingDetails != null
+                dao.setKind(v.id, Classifier.classify(v.title, duration, wasLive), duration, wasLive)
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "Repository"
+        const val ORIGIN_BUILTIN = "builtin"
+        const val ORIGIN_USER = "user"
     }
 }
