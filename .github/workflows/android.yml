@@ -1,8 +1,19 @@
 name: Android CI
 
+# Docs-only changes (Markdown, docs/, screenshots) don't build, to save Actions minutes. A
+# push to main that changes only docs therefore makes no release, which is fine: the app
+# didn't change.
 on:
   push:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
   pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
 
 permissions:
   contents: read

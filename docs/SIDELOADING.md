@@ -62,7 +62,7 @@ Google Play Protect may warn that the app is from an unknown developer or offer 
 
 ## For maintainers: how releases are made
 
-`.github/workflows/android.yml` builds the APK on every push and pull request. On a push to `main` its **release** job also publishes a GitHub Release:
+`.github/workflows/android.yml` builds the APK on every push and pull request that changes more than docs (changes to only Markdown files or `docs/` don't run it). On a push to `main` its **release** job also publishes a GitHub Release:
 
 - The version is `0.1.<commit count>` (see `app/build.gradle.kts`), so each release is newer than the last. Android needs a higher `versionCode` to update, and Obtainium compares the release tag (`v0.1.<count>`) with the installed version.
 - The APK is signed with the shared key from the `SIGNING_KEYSTORE_B64` secret, so every release installs over the previous one.
