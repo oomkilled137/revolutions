@@ -1,0 +1,14 @@
+<!-- The launcher icon (app/src/main/res/drawable/ic_launcher_foreground.xml on #3A2373), as an
+     SVG for the README. The adaptive icon shows the middle 72 of 108 units; this crops to it. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="128" height="128">
+  <defs><clipPath id="r"><rect x="18" y="18" width="72" height="72" rx="16"/></clipPath></defs>
+  <g clip-path="url(#r)">
+    <rect x="18" y="18" width="72" height="72" fill="#3A2373"/>
+    <path d="M54,24 L54,50" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" fill="none"/>
+    <path d="M39,62 a15,15 0 1,0 30,0 a15,15 0 1,0 -30,0" fill="#FFFFFF"/>
+    <path d="M45,62 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" stroke="#3A2373" stroke-width="2.5" fill="none"/>
+    <path d="M51,62 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" fill="#3A2373"/>
+    <path d="M75.61,69.87 A23,23 0 0,1 33.69,72.80" stroke="#CDB8FF" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+    <path d="M30.61,65.52 L29.34,73.58 L37.13,70.43 Z" fill="#CDB8FF"/>
+  </g>
+</svg>
