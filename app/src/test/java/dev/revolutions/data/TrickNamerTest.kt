@@ -23,6 +23,11 @@ class TrickNamerTest {
         ).forEach { (title, expected) -> assertEquals(title, expected, name(title, "SLUSNY yoyos")?.name) }
     }
 
+    @Test fun whoATutorialIsForIsNotTheTrick() {
+        assertEquals("Tsunami Bomb", name("Tsunami Bomb - Tutorial for Average Throwers Club")?.name)
+        assertEquals("Kamikaze", name("Kamikaze - yoyo lesson by Jake")?.name)
+    }
+
     @Test fun sameTrickAcrossChannelsSharesAKey() {
         val keys = listOf(
             name("G Squared Tutorial - Eli Hops"),

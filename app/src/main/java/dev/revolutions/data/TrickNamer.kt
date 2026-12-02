@@ -26,10 +26,12 @@ object TrickNamer {
     private val noise = Regex(
         """\b(yo-?yo|yoyos?|tutorials?|how to( do)?( the)?|learn( to| the)?|lessons?|tricks?|""" +
             """beginners?|intermediate|advanced|breakdown|slow[- ]?mo(tion)?|high speed|explained|""" +
-            """[1-5]a|offstring|counterweight|g2|g squared|atc|part \d+|pt\.? ?\d+|building|remix|""" +
+            """[1-5]a|offstring|counterweight|g2|g squared|atc|average throwers club|part \d+|pt\.? ?\d+|building|remix|""" +
             """day \d+)\b|#\d+""",
         RegexOption.IGNORE_CASE,
     )
+    /** "Tutorial for Average Throwers Club", "Lesson by Jake": who it's for or by, not the trick. */
+    private val audience = Regex("""\b(tutorials?|lessons?|breakdown)\s+(for|by|from|with|feat\.?|ft\.?)\b.*$""", RegexOption.IGNORE_CASE)
     private val leadingArticle = Regex("""^(the|a|an)\b\s*""", RegexOption.IGNORE_CASE)
     private val numberWords = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 
@@ -70,7 +72,7 @@ object TrickNamer {
         for (w in channelTitle.split(' ').filter { it.length > 1 }) {
             s = s.replace(Regex("""\b${Regex.escape(w)}\b""", RegexOption.IGNORE_CASE), " ")
         }
-        s = s.replace(noise, " ")
+        s = s.replace(audience, " ").replace(noise, " ")
             .replace(Regex("""[´’`]"""), "'")
             .replace(Regex("""[^\p{L}\p{N}&'.° ]"""), " ")
             .replace(Regex("""\s+"""), " ")
