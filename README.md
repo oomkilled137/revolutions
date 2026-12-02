@@ -4,6 +4,27 @@ Collects yoyo tutorial videos from YouTube channels in one Android app, with A-B
 
 See [docs/SPEC.md](docs/SPEC.md) for the spec, data model and phased plan.
 
+## Screenshots
+
+**Library.** Tricks lists every tutorial from your channels, named by trick. By trick groups videos of the same trick across channels. Channels shows each channel as a card; tap one for just its videos.
+
+<p>
+  <img src="docs/screenshots/tricks.png" width="200" alt="Tricks tab: tutorial videos, each with its trick name">
+  <img src="docs/screenshots/by-trick.png" width="200" alt="By trick: tricks in A to Z order, with the number of videos and channels">
+  <img src="docs/screenshots/channels.png" width="200" alt="Channels tab: a grid of channel cards with tutorial and video counts">
+  <img src="docs/screenshots/channel.png" width="200" alt="A channel's page, filtered to tutorials only">
+</p>
+
+**Revolution mode.** Tap Revolution, set A at the start of the hard part and B at its end, pick a speed, and it loops until you stop it. Save keeps the loop for next time.
+
+<p>
+  <img src="docs/screenshots/revolution-set-a.png" width="410" alt="Player with the Set A button">
+  <img src="docs/screenshots/revolution-speed.png" width="410" alt="A and B set, choosing a speed from 0.25× to 1×">
+</p>
+<p>
+  <img src="docs/screenshots/revolution-looping.png" width="410" alt="Looping between A and B at 0.5×, with Save and Stop">
+</p>
+
 ## Install on a phone
 
 See [docs/SIDELOADING.md](docs/SIDELOADING.md): install with [Obtainium](https://github.com/ImranR98/Obtainium) from this repo's Releases (updates in one tap), or download the APK by hand. Every merge to `main` publishes a release.
