@@ -10,12 +10,12 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,45 +32,6 @@ import dev.revolutions.data.SegmentEntity
 import dev.revolutions.data.VideoEntity
 import kotlinx.coroutines.launch
 
-/** A-B loop state. Lives outside the player listener so Compose can observe it. */
-class LoopController {
-    var player: YouTubePlayer? = null
-    var time by mutableFloatStateOf(0f)
-    var duration by mutableFloatStateOf(0f)
-    var a by mutableStateOf<Float?>(null)
-    var b by mutableStateOf<Float?>(null)
-    var looping by mutableStateOf(false)
-    var rate by mutableStateOf(PlayerConstants.PlaybackRate.RATE_1)
-    var playing by mutableStateOf(false)
-
-    fun togglePlay() { if (playing) player?.pause() else player?.play() }
-    fun seek(t: Float) { time = t; player?.seekTo(t) }
-
-    /** Called by the IFrame bridge several times a second; overshoot of B is a fraction of a second. */
-    fun onTime(t: Float) {
-        time = t
-        val start = a ?: return
-        val end = b ?: return
-        if (looping && end > start && t >= end) {
-            if (BuildConfig.DEBUG) Log.d(TAG, "loop jump at %.3f (B=%.3f, overshoot %.0f ms) -> A=%.3f".format(t, end, (t - end) * 1000, start))
-            player?.seekTo(start)
-        }
-    }
-
-    fun changeRate(r: PlayerConstants.PlaybackRate) { rate = r; player?.setPlaybackRate(r) }
-
-    fun play(seg: SegmentEntity) {
-        a = seg.startSec
-        b = seg.endSec ?: duration.takeIf { it > 0f }
-        looping = b != null
-        player?.seekTo(seg.startSec)
-        player?.play()
-    }
-
-    fun nudgeA(d: Float) { a = ((a ?: time) + d).coerceAtLeast(0f) }
-    fun nudgeB(d: Float) { b = ((b ?: time) + d).coerceIn(0f, duration.takeIf { it > 0f } ?: Float.MAX_VALUE) }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerScreen(repo: Repository, videoId: String, onBack: () -> Unit) {
@@ -83,6 +44,14 @@ fun PlayerScreen(repo: Repository, videoId: String, onBack: () -> Unit) {
     var hideOverlay by remember { mutableStateOf(YouTubeOverlayHack.isEnabled(context)) }
     var menu by remember { mutableStateOf(false) }
     LaunchedEffect(videoId) { video = repo.video(videoId) }
+
+    // Keep the screen on for a whole practice session while a loop runs.
+    val hostView = LocalView.current
+    val looping = ctrl.looping
+    DisposableEffect(looping) {
+        hostView.keepScreenOn = looping
+        onDispose { hostView.keepScreenOn = false }
+    }
 
     Scaffold(topBar = {
         TopAppBar(
@@ -111,7 +80,7 @@ fun PlayerScreen(repo: Repository, videoId: String, onBack: () -> Unit) {
             // rebuilds the player; it resumes where it was.
             key(hideOverlay) { YouTubePlayer(videoId, ctrl, hideOverlay) }
             Transport(ctrl)
-            LoopControls(ctrl, onSave = { showSave = true })
+            RevolutionPanel(ctrl, onSave = { showSave = true })
             HorizontalDivider()
             Text("Sections", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(12.dp, 8.dp))
             LazyColumn(Modifier.fillMaxSize()) {
@@ -123,7 +92,7 @@ fun PlayerScreen(repo: Repository, videoId: String, onBack: () -> Unit) {
                                 Icon(Icons.Default.Delete, "Delete")
                             }
                         },
-                        modifier = Modifier.clickable { ctrl.play(s) },
+                        modifier = Modifier.clickable { ctrl.loopSection(s) },
                     ) { Text(s.label) }
                 }
             }
@@ -209,45 +178,4 @@ private fun Transport(ctrl: LoopController) {
     }
 }
 
-@Composable
-private fun LoopControls(ctrl: LoopController, onSave: () -> Unit) {
-    Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(fmt(ctrl.time), style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(64.dp))
-            FilledTonalButton(onClick = { ctrl.a = ctrl.time }) { Text("A") }
-            FilledTonalButton(onClick = { ctrl.b = ctrl.time; if (ctrl.a != null) ctrl.looping = true }) { Text("B") }
-            FilterChip(ctrl.looping, { ctrl.looping = !ctrl.looping },
-                leadingIcon = { Icon(Icons.Default.Repeat, null) }, label = { Text("Loop") })
-            TextButton(onClick = onSave, enabled = ctrl.a != null && ctrl.b != null) { Text("Save") }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Nudge("A ${ctrl.a?.let(::fmt) ?: "--"}", ctrl::nudgeA)
-            Spacer(Modifier.width(12.dp))
-            Nudge("B ${ctrl.b?.let(::fmt) ?: "--"}", ctrl::nudgeB)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(
-                PlayerConstants.PlaybackRate.RATE_0_25 to "0.25×",
-                PlayerConstants.PlaybackRate.RATE_0_5 to "0.5×",
-                PlayerConstants.PlaybackRate.RATE_1 to "1×",
-            ).forEach { (r, l) -> FilterChip(ctrl.rate == r, { ctrl.changeRate(r) }, label = { Text(l) }) }
-        }
-    }
-}
-
-@Composable
-private fun Nudge(label: String, nudge: (Float) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { nudge(-0.5f) }) { Text("−") }
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        TextButton(onClick = { nudge(0.5f) }) { Text("+") }
-    }
-}
-
 private const val TAG = "Player"
-
-private fun fmt(s: Float): String {
-    val t = s.toInt()
-    val tenths = ((s - t) * 10).toInt()
-    return "%d:%02d.%d".format(t / 60, t % 60, tenths)
-}

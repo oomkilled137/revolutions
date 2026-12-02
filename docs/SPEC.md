@@ -25,8 +25,8 @@ As of 2026-12-02 the app builds, installs and plays on a Galaxy S26. "Built" mea
 | F2 | Sync uploads incrementally, stopping at the first video already stored. A channel's first import is resumable: it saves its page token, so it continues after the app is closed. Runs at app level, not tied to a screen | Must | Built |
 | F3 | Library: search titles, filter by channel, favorites. The main view (Tricks) shows tutorials only; a channel view shows every video from that channel, with non-tutorials dimmed | Must | Built |
 | F4 | Play videos in YouTube's embedded player, with the app's own play/pause and seek bar below it | Must | Built |
-| F5 | Revolution mode: guided flow to set A, then B (±0.5 s nudges), then loop speed; loops until exit (#1). The scaffold has separate A/B/loop controls that this replaces | Must | Not started |
-| F6 | Playback speed 0.25×, 0.5×, 1× (0.75× if the library supports it) | Must | Partly built (no 0.75× yet) |
+| F5 | Revolution mode: guided flow to set A, then B (±0.5 s nudges), then loop speed; loops until Stop (#1). The loop previews from step 3 so nudges can be judged before picking a speed; tapping a section skips to step 3 | Must | Built |
+| F6 | Playback speed 0.25×, 0.5×, 0.75×, 1× | Must | Built |
 | F7 | Save, name and delete loops per video | Must | Built |
 | F8 | Turn description chapter timestamps into ready-made sections | Should | Built |
 | F9 | Fullscreen practice mode in landscape and portrait. Vertically recorded videos (Shorts and other portrait uploads) open in full-screen portrait by default; aspect ratio comes from `videos.list` `player` embed size, fetched with the existing classification call at no extra quota. Controls sit outside the video area, never over the YouTube player | Should | Not started |
@@ -144,9 +144,10 @@ Exit: the APK installs, the built-in channels import, and a video plays.
 
 - [x] Measure how far playback runs past B before jumping back, and tighten it if it's noticeable: 0–82 ms on a Galaxy S26, no tightening needed
 - [x] Stop YouTube's control layer covering short loops after each jump (see the terms exception under Non-functional)
-- [ ] Build the guided Revolution flow: A, then B, then speed (#1); include 0.75× if the library supports it
+- [x] Build the guided Revolution flow: A, then B, then speed (#1), with 0.75×. Measured: a 3.0 s loop at 0.5× takes four taps and held for 60 s (10 jumps, overshoot median 34 ms, max 100 ms)
 - [ ] Fullscreen practice mode (F9): landscape, plus full-screen portrait as the default for vertically recorded videos
-- [ ] Keep the screen on while looping; remember the last position in each video
+- [x] Keep the screen on while looping
+- [ ] Remember the last position in each video
 
 Exit: Revolution mode sets up a 3-second loop at 0.5× in a few taps, and it repeats cleanly for a full practice session.
 
