@@ -45,6 +45,9 @@ import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.Abs
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFramePlayerOptions
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
 import android.util.Log
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.core.content.edit
+import android.content.Context
 import androidx.compose.ui.text.style.TextAlign
 import androidx.core.net.toUri
 import android.content.Intent
@@ -65,6 +68,7 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
     var showSave by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var hideOverlay by remember { mutableStateOf(YouTubeOverlayHack.isEnabled(context)) }
+    var mirror by remember { mutableStateOf(context.getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_MIRROR, false)) }
     var aspect by remember { mutableStateOf<Float?>(null) }
     /** Until the shape is known the layout (and orientation) can't be picked. */
     var shapeKnown by remember { mutableStateOf(false) }
@@ -99,7 +103,10 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
     // rebuilds the player; it resumes where it was.
     val player = remember(videoId) {
         movableContentOf { modifier: Modifier ->
-            key(hideOverlay) { YouTubePlayer(videoId, ctrl, hideOverlay, modifier) }
+            key(hideOverlay) {
+                // Left-handed mode (#6): mirror only the video; our controls are drawn separately.
+                YouTubePlayer(videoId, ctrl, hideOverlay, modifier.graphicsLayer { scaleX = if (mirror) -1f else 1f })
+            }
         }
     }
 
@@ -126,10 +133,18 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
     }
 
     val overflowMenu = @Composable {
-        PlayerMenu(hideOverlay) {
-            hideOverlay = !hideOverlay
-            YouTubeOverlayHack.setEnabled(context, hideOverlay)
-        }
+        PlayerMenu(
+            hideOverlay,
+            onToggleOverlay = {
+                hideOverlay = !hideOverlay
+                YouTubeOverlayHack.setEnabled(context, hideOverlay)
+            },
+            mirror = mirror,
+            onToggleMirror = {
+                mirror = !mirror
+                context.getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_MIRROR, mirror) }
+            },
+        )
     }
     val resumeNote = @Composable {
         resumedAt?.let { r ->
@@ -257,6 +272,8 @@ private fun YouTubePlayer(videoId: String, ctrl: LoopController, hideOverlay: Bo
 }
 
 private const val TAG = "Player"
+private const val PLAYER_PREFS = "player"
+private const val KEY_MIRROR = "mirror_video"
 
 
 /**
@@ -407,11 +424,16 @@ private fun SheetPlayer(
 }
 
 @Composable
-private fun PlayerMenu(hideOverlay: Boolean, onToggleOverlay: () -> Unit) {
+private fun PlayerMenu(hideOverlay: Boolean, onToggleOverlay: () -> Unit, mirror: Boolean, onToggleMirror: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
         DropdownMenu(open, { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Mirror video (left-handed)") },
+                trailingIcon = { Checkbox(mirror, onCheckedChange = null) },
+                onClick = { open = false; onToggleMirror() },
+            )
             DropdownMenuItem(
                 text = { Text("Hide YouTube overlay") },
                 trailingIcon = { Checkbox(hideOverlay, onCheckedChange = null) },
