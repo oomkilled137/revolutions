@@ -47,6 +47,8 @@ class LoopController {
         private set
     /** The saved loop being practised, if any; its use is recorded for the recent list. */
     var savedLoopId by mutableStateOf<Long?>(null)
+    /** From Settings: loops start at this speed once B is set; null asks each time. */
+    var defaultRate: PlaybackRate? = null
 
     /** Looping is live from the speed step on, so nudges can be judged before picking a speed. */
     val looping get() = (step == RevolutionStep.Speed || step == RevolutionStep.Looping) && a != null && b != null
@@ -80,8 +82,17 @@ class LoopController {
     fun setB() {
         if (!canSetB) return
         b = time
-        step = RevolutionStep.Speed
-        replayFromA()
+        toSpeedStep()
+    }
+
+    /** Asks for a speed, or starts looping at the default one. */
+    private fun toSpeedStep() {
+        val r = defaultRate
+        if (r != null) chooseSpeed(r)
+        else {
+            step = RevolutionStep.Speed
+            replayFromA()
+        }
     }
 
     fun chooseSpeed(r: PlaybackRate) {
@@ -90,19 +101,18 @@ class LoopController {
         replayFromA()
     }
 
-    /** Loops a ready-made section: skips straight to choosing a speed. */
+    /** Loops a ready-made section: skips straight to choosing a speed (or the default one). */
     fun loopSection(seg: SegmentEntity) {
         savedLoopId = seg.id.takeIf { seg.source == "user" }
         a = seg.startSec
         b = seg.endSec ?: duration.takeIf { it > seg.startSec + MIN_LOOP_SEC } ?: return
-        step = RevolutionStep.Speed
-        replayFromA()
+        toSpeedStep()
     }
 
     /** Opens straight into looping a saved loop at [r] (from the recent list). */
     fun playSavedLoop(seg: SegmentEntity, r: PlaybackRate) {
         loopSection(seg)
-        if (step == RevolutionStep.Speed) chooseSpeed(r)
+        if (step == RevolutionStep.Speed || step == RevolutionStep.Looping) chooseSpeed(r)
     }
 
     fun back() {

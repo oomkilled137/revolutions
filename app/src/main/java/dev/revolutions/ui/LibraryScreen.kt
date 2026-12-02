@@ -48,6 +48,7 @@ fun HomeScreen(
     onOpenTrick: (key: String) -> Unit,
     onOpenChannel: (channelId: String) -> Unit,
     onSources: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Tricks) }
     val scope = rememberCoroutineScope()
@@ -74,7 +75,8 @@ fun HomeScreen(
     LaunchedEffect(Unit) { tutorial?.onHomeShown() }
     LaunchedEffect(channels) { channels?.let { tutorial?.startIfNew(hasChannels = it.isNotEmpty()) } }
     LaunchedEffect(tab) { if (tab == HomeTab.Channels) tutorial?.complete(TutorialStep.ChannelsTab) }
-    var appMenu by remember { mutableStateOf(false) }
+    // The tutorial's library steps are on the Tricks tab (e.g. when replayed from Settings).
+    LaunchedEffect(tutorial?.step) { if (tutorial?.step == TutorialStep.OpenVideo) tab = HomeTab.Tricks }
 
     // First launch: nothing is imported until channels are chosen, so go straight there once.
     var offeredSources by rememberSaveable { mutableStateOf(false) }
@@ -87,20 +89,7 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text(tab.label) },
                 actions = {
-                    Box {
-                        IconButton(onClick = { appMenu = true }) { Icon(Icons.Default.MoreVert, "More") }
-                        DropdownMenu(appMenu, { appMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Show tutorial") },
-                                leadingIcon = { Icon(Icons.Default.School, null) },
-                                onClick = {
-                                    appMenu = false
-                                    tab = HomeTab.Tricks
-                                    tutorial?.start(hasChannels = channels?.isNotEmpty() == true)
-                                },
-                            )
-                        }
-                    }
+                    IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
                 },
             )
         },

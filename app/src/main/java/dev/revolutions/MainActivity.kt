@@ -6,6 +6,8 @@ import android.os.Bundle
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -22,7 +24,10 @@ import dev.revolutions.data.YouTubeApi
 import dev.revolutions.data.YoyoDb
 import dev.revolutions.ui.ChannelScreen
 import dev.revolutions.ui.HomeScreen
+import dev.revolutions.ui.LocalSettings
 import dev.revolutions.ui.LocalTutorial
+import dev.revolutions.ui.Settings
+import dev.revolutions.ui.SettingsScreen
 import dev.revolutions.ui.RevolutionsTheme
 import dev.revolutions.ui.Tutorial
 import dev.revolutions.ui.TutorialOverlay
@@ -36,6 +41,7 @@ import kotlinx.coroutines.SupervisorJob
 class RevolutionsApp : Application() {
     /** Outlives every screen, so syncing isn't cancelled by navigation. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val settings by lazy { Settings(getSharedPreferences("settings", MODE_PRIVATE)) }
     val repo by lazy { Repository(
             YoyoDb.create(this).dao(), YouTubeApi.create(this), appScope,
             getSharedPreferences("sync", MODE_PRIVATE),
@@ -52,11 +58,13 @@ class RevolutionsApp : Application() {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val repo = (application as RevolutionsApp).repo
+        val app = application as RevolutionsApp
+        val repo = app.repo
+        val settings = app.settings
         setContent {
-            RevolutionsTheme {
+            RevolutionsTheme(settings.theme) {
               val tutorial = remember { Tutorial(getSharedPreferences("tutorial", MODE_PRIVATE)) }
-              CompositionLocalProvider(LocalTutorial provides tutorial) {
+              CompositionLocalProvider(LocalTutorial provides tutorial, LocalSettings provides settings) {
                Box(Modifier.fillMaxSize()) {
                 val nav = rememberNavController()
                 // Debug builds: `adb shell am start -n dev.revolutions/.MainActivity --es open_video <id>`
@@ -72,6 +80,17 @@ class MainActivity : ComponentActivity() {
                             onOpenTrick = { key -> nav.navigate("trick/${Uri.encode(key)}") },
                             onOpenChannel = { id -> nav.navigate("channel/$id") },
                             onSources = { nav.navigate("sources") },
+                            onSettings = { nav.navigate("settings") },
+                        )
+                    }
+                    composable("settings") {
+                        SettingsScreen(
+                            settings,
+                            onShowTutorial = {
+                                tutorial.requestReplay()
+                                nav.popBackStack("library", inclusive = false)
+                            },
+                            onBack = { nav.popBackStack() },
                         )
                     }
                     composable("channel/{id}") { entry ->
@@ -98,11 +117,14 @@ class MainActivity : ComponentActivity() {
                         arguments = listOf(navArgument("loop") { type = NavType.LongType; defaultValue = -1L }),
                     ) { entry ->
                         val args = entry.arguments!!
-                        PlayerScreen(
-                            repo,
-                            args.getString("videoId")!!,
-                            loopId = args.getLong("loop").takeIf { it >= 0 },
-                        )
+                        // The player sits on black video, so it's dark whatever the app theme is.
+                        MaterialTheme(colorScheme = darkColorScheme()) {
+                            PlayerScreen(
+                                repo,
+                                args.getString("videoId")!!,
+                                loopId = args.getLong("loop").takeIf { it >= 0 },
+                            )
+                        }
                     }
                 }
                 // Above every screen, including the player.

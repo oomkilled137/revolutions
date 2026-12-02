@@ -78,8 +78,19 @@ class Tutorial(private val prefs: SharedPreferences) {
         step = if (hasChannels) TutorialStep.OpenVideo else TutorialStep.Welcome
     }
 
+    /** Set from Settings; the library starts the tour when it next appears. */
+    private var replayRequested = false
+
+    fun requestReplay() {
+        replayRequested = true
+    }
+
+    /** Starts the tour the first time, or when a replay was asked for. Called by the library. */
     fun startIfNew(hasChannels: Boolean) {
-        if (!seen && step == null) start(hasChannels)
+        if ((!seen || replayRequested) && step == null) {
+            replayRequested = false
+            start(hasChannels)
+        }
     }
 
     /** The user did what [s] asked; moves on if that's the current step. */
@@ -113,7 +124,8 @@ class Tutorial(private val prefs: SharedPreferences) {
         RevolutionStep.SetA -> complete(TutorialStep.Revolution)
         RevolutionStep.SetB -> complete(TutorialStep.SetA)
         RevolutionStep.Speed -> complete(TutorialStep.SetB)
-        RevolutionStep.Looping -> complete(TutorialStep.Speed)
+        // With a default speed set, B goes straight to looping and there's no speed step.
+        RevolutionStep.Looping -> if (step == TutorialStep.SetB || step == TutorialStep.Speed) step = TutorialStep.Looping else Unit
         RevolutionStep.Off -> Unit
     }
 

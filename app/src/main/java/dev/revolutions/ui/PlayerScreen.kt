@@ -124,6 +124,7 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
     LaunchedEffect(ctrl.step) { if (ctrl.step != RevolutionStep.Off) resumedAt = null }
     // The first-run tutorial follows along with the Revolution flow.
     val tutorial = LocalTutorial.current
+    ctrl.defaultRate = LocalSettings.current?.defaultRate
     LaunchedEffect(Unit) { tutorial?.onPlayerShown() }
     LaunchedEffect(ctrl.step) { tutorial?.onRevolutionStep(ctrl.step) }
 
