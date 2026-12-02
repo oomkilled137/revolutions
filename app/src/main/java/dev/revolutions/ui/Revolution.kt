@@ -1,14 +1,7 @@
 package dev.revolutions.ui
 
 import android.util.Log
-import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Loop
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlaybackRate
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
 import dev.revolutions.BuildConfig
@@ -140,95 +133,6 @@ class LoopController {
     private fun replayFromA() {
         seek(a ?: return)
         player?.play()
-    }
-}
-
-/** The Revolution controls under the player; one panel per step. */
-@Composable
-fun RevolutionPanel(ctrl: LoopController, onSave: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        when (ctrl.step) {
-            RevolutionStep.Off -> {
-                Button(onClick = ctrl::start, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Default.Loop, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Revolution")
-                }
-                RateChips(ctrl)
-            }
-
-            RevolutionStep.SetA -> {
-                StepHeader(1, "Play or scrub to where the move starts.")
-                Button(onClick = ctrl::setA, modifier = Modifier.fillMaxWidth()) { Text("Set A at ${fmt(ctrl.time)}") }
-                TextButton(onClick = ctrl::stop) { Text("Cancel") }
-            }
-
-            RevolutionStep.SetB -> {
-                StepHeader(2, "Let it play to where the move ends.")
-                Nudge("A", ctrl.a, ctrl::nudgeA)
-                Button(onClick = ctrl::setB, enabled = ctrl.canSetB, modifier = Modifier.fillMaxWidth()) {
-                    Text("Set B at ${fmt(ctrl.time)}")
-                }
-                TextButton(onClick = ctrl::back) { Text("Back") }
-            }
-
-            RevolutionStep.Speed -> {
-                StepHeader(3, "Pick a speed to start looping.")
-                Nudge("A", ctrl.a, ctrl::nudgeA)
-                Nudge("B", ctrl.b, ctrl::nudgeB)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LOOP_RATES.forEach { (r, label) ->
-                        OutlinedButton(onClick = { ctrl.chooseSpeed(r) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) {
-                            Text(label)
-                        }
-                    }
-                }
-                TextButton(onClick = ctrl::back) { Text("Back") }
-            }
-
-            RevolutionStep.Looping -> {
-                val a = ctrl.a ?: 0f
-                val b = ctrl.b ?: 0f
-                Text(
-                    "Looping ${fmt(a)} – ${fmt(b)}  ·  %.1f s".format(b - a),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Nudge("A", ctrl.a, ctrl::nudgeA)
-                Nudge("B", ctrl.b, ctrl::nudgeB)
-                RateChips(ctrl)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onSave, modifier = Modifier.weight(1f)) { Text("Save loop") }
-                    FilledTonalButton(onClick = ctrl::stop, modifier = Modifier.weight(1f)) { Text("Stop") }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StepHeader(n: Int, text: String) {
-    Column {
-        Text("Step $n of 3", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-        Text(text, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-@Composable
-private fun RateChips(ctrl: LoopController) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        LOOP_RATES.forEach { (r, label) ->
-            FilterChip(ctrl.rate == r, { ctrl.changeRate(r) }, label = { Text(label, maxLines = 1) }, modifier = Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun Nudge(label: String, value: Float?, nudge: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("$label  ${value?.let(::fmt) ?: "--"}", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.width(96.dp))
-        OutlinedButton(onClick = { nudge(-1) }) { Text("−0.5 s") }
-        Spacer(Modifier.width(8.dp))
-        OutlinedButton(onClick = { nudge(1) }) { Text("+0.5 s") }
     }
 }
 

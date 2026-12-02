@@ -84,7 +84,6 @@ class MainActivity : ComponentActivity() {
                             repo,
                             args.getString("videoId")!!,
                             loopId = args.getLong("loop").takeIf { it >= 0 },
-                            onBack = { nav.popBackStack() },
                         )
                     }
                 }

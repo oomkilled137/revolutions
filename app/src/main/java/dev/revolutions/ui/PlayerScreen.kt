@@ -11,18 +11,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.graphics.Color
@@ -49,7 +42,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?, onBack: () -> Unit) {
+fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
     val scope = rememberCoroutineScope()
     val ctrl = remember { LoopController() }
     var video by remember { mutableStateOf<VideoEntity?>(null) }
@@ -57,13 +50,14 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?, onBack: () ->
     var showSave by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var hideOverlay by remember { mutableStateOf(YouTubeOverlayHack.isEnabled(context)) }
-    /** Landscape fullscreen for horizontal videos; vertical videos are always fullscreen. */
-    var fullscreen by rememberSaveable { mutableStateOf(false) }
     var aspect by remember { mutableStateOf<Float?>(null) }
+    /** Until the shape is known the layout (and orientation) can't be picked. */
+    var shapeKnown by remember { mutableStateOf(false) }
     var resumedAt by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(videoId) {
         video = repo.video(videoId)
         aspect = video?.aspect
+        shapeKnown = aspect != null
         // Opened from a recent loop: start looping it at the speed last used. Otherwise pick up
         // where the user left off. If the player isn't ready yet, onReady loads the video at
         // ctrl.time (and ctrl.rate); if it is, this seeks.
@@ -77,11 +71,13 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?, onBack: () ->
         } else video?.resumeSec?.let { r ->
             if (ctrl.time < 1f) { ctrl.seek(r); resumedAt = r }
         }
+        // Unknown shape (e.g. offline): treat as horizontal, the common case.
         if (aspect == null) aspect = repo.videoAspect(videoId)
+        shapeKnown = true
     }
+    // Every video plays fullscreen in the orientation of its shape; Back goes to the list.
     val vertical = aspect?.let { it < 1f } == true
-    FullscreenWindowEffect(fullscreen || vertical, vertical)
-    BackHandler(enabled = fullscreen && !vertical) { fullscreen = false }
+    FullscreenWindowEffect(shapeKnown, vertical)
 
     // One player instance that moves between layouts, so switching doesn't reload the video.
     // The overlay hack must be installed before the player page loads, so toggling it
@@ -137,8 +133,11 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?, onBack: () ->
         )
     }
 
-    if (vertical) {
-        VerticalPlayer(
+    when {
+        !shapeKnown -> Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            player(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+        }
+        vertical -> VerticalPlayer(
             title = video?.title.orEmpty(),
             player = { player(it) },
             aspect = aspect ?: (9f / 16f),
@@ -149,34 +148,17 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?, onBack: () ->
             menu = overflowMenu,
             sections = sections,
         )
-    } else if (fullscreen) {
-        // Black behind the camera cutout margin so it reads as part of the video frame.
-        Surface(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.displayCutout)) {
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxHeight().background(Color.Black), contentAlignment = Alignment.Center) {
-                    player(Modifier.aspectRatio(aspect ?: (16f / 9f)))
-                }
-                FullscreenControls(
-                    ctrl, onSave = { showSave = true }, onExit = { fullscreen = false }, stacked = true,
-                    modifier = Modifier.width(184.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
-                )
-            }
-        }
-    } else Scaffold(topBar = {
-        TopAppBar(
-            title = { Text(video?.title ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            actions = { overflowMenu() },
+        else -> HorizontalPlayer(
+            title = video?.title.orEmpty(),
+            player = { player(it) },
+            aspect = aspect ?: (16f / 9f),
+            controls = {
+                resumeNote()
+                FullscreenControls(ctrl, onSave = { showSave = true }, onExit = null, stacked = true, modifier = Modifier.fillMaxWidth())
+            },
+            menu = overflowMenu,
+            sections = sections,
         )
-    }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
-            player(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-            Transport(ctrl, onFullscreen = { fullscreen = true })
-            resumeNote()
-            RevolutionPanel(ctrl, onSave = { showSave = true })
-            HorizontalDivider()
-            sections(Modifier.fillMaxSize()) {}
-        }
     }
 
     if (showSave) {
@@ -242,29 +224,6 @@ private fun YouTubePlayer(videoId: String, ctrl: LoopController, hideOverlay: Bo
 }
 
 /** Play/pause and a seek bar, replacing YouTube's hidden controls. */
-@Composable
-private fun Transport(ctrl: LoopController, onFullscreen: () -> Unit) {
-    var dragging by remember { mutableStateOf<Float?>(null) }
-    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = ctrl::togglePlay) {
-            Icon(if (ctrl.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (ctrl.playing) "Pause" else "Play")
-        }
-        Slider(
-            value = dragging ?: ctrl.time,
-            onValueChange = { dragging = it },
-            onValueChangeFinished = { dragging?.let(ctrl::seek); dragging = null },
-            valueRange = 0f..ctrl.duration.coerceAtLeast(1f),
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            "${fmt(dragging ?: ctrl.time)} / ${fmt(ctrl.duration)}",
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(start = 8.dp),
-        )
-        IconButton(onClick = onFullscreen) { Icon(Icons.Default.Fullscreen, "Fullscreen") }
-    }
-}
-
 private const val TAG = "Player"
 
 /**
@@ -318,7 +277,9 @@ private fun VerticalPlayer(
                     menu()
                 }
                 // Picking a loop closes the sheet so the video is in view.
-                sections(Modifier.fillMaxSize()) { scope.launch { sheet.bottomSheetState.partialExpand() } }
+                sections(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    scope.launch { sheet.bottomSheetState.partialExpand() }
+                }
             }
         },
     ) {
@@ -361,8 +322,8 @@ private fun SectionsList(
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(segments, key = { it.id }) { s ->
+        segments.forEach { s ->
+            key(s.id) {
                 ListItem(
                     supportingContent = {
                         Text("${fmt(s.startSec)} – ${s.endSec?.let(::fmt) ?: "end"}  ·  ${if (s.source == "user") "saved loop" else "chapter"}")
@@ -372,6 +333,42 @@ private fun SectionsList(
                     },
                     modifier = Modifier.clickable { onLoop(s) },
                 ) { Text(s.label) }
+            }
+        }
+    }
+}
+
+/**
+ * Horizontal videos: fullscreen landscape is the player itself, so Back goes to the list. The
+ * controls take the strip beside the video; scrolling the strip shows the loops and sections.
+ */
+@Composable
+private fun HorizontalPlayer(
+    title: String,
+    player: @Composable (Modifier) -> Unit,
+    aspect: Float,
+    controls: @Composable ColumnScope.() -> Unit,
+    menu: @Composable () -> Unit,
+    sections: @Composable (Modifier, () -> Unit) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val scroll = rememberScrollState()
+    // Black behind the camera cutout margin so it reads as part of the video frame.
+    Surface(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.displayCutout)) {
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight().background(Color.Black), contentAlignment = Alignment.Center) {
+                player(Modifier.aspectRatio(aspect))
+            }
+            Column(Modifier.width(200.dp).fillMaxHeight().verticalScroll(scroll)) {
+                controls()
+                HorizontalDivider(Modifier.padding(top = 4.dp))
+                Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f))
+                    menu()
+                }
+                // Picking a loop scrolls back up to the controls.
+                sections(Modifier) { scope.launch { scroll.animateScrollTo(0) } }
             }
         }
     }
