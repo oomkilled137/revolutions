@@ -1,116 +1,374 @@
 package dev.revolutions.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
+import dev.revolutions.data.Classifier
+import dev.revolutions.data.RecentItem
 import dev.revolutions.data.Repository
+import dev.revolutions.data.SyncStatus
+import dev.revolutions.data.TrickIndex
+import dev.revolutions.data.VideoEntity
+import dev.revolutions.data.VideoWithChannel
 import kotlinx.coroutines.launch
 
+private enum class HomeTab(val label: String, val icon: ImageVector) {
+    Tricks("Tricks", Icons.Default.School),
+    Channels("Channels", Icons.Default.Subscriptions),
+}
+
+/**
+ * The app's main screen: Tricks (tutorials from every channel) and Channels (a grid of the
+ * library's channels; each opens a page with just that channel's videos), switched by the
+ * bottom bar.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(repo: Repository, onOpen: (String) -> Unit) {
+fun HomeScreen(
+    repo: Repository,
+    onOpen: (String) -> Unit,
+    onOpenLoop: (videoId: String, loopId: Long) -> Unit,
+    onOpenTrick: (key: String) -> Unit,
+    onOpenChannel: (channelId: String) -> Unit,
+    onSources: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    var tab by rememberSaveable { mutableStateOf(HomeTab.Tricks) }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
-    var busy by remember { mutableStateOf(false) }
-    var channelFilter by rememberSaveable { mutableStateOf<String?>(null) }
-    var onlyFav by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var showAdd by remember { mutableStateOf(false) }
+    val status by repo.status.collectAsState()
+    var refreshing by remember { mutableStateOf(false) }
+    val channels by repo.channelSummaries.collectAsState(initial = null)
 
-    val channels by repo.channels.collectAsState(initial = emptyList())
-    val videos by remember(channelFilter, query, onlyFav) {
-        repo.videos(channelFilter, query, onlyFav)
-    }.collectAsState(initial = emptyList())
-
-    fun task(block: suspend () -> String) = scope.launch {
-        busy = true
-        val msg = runCatching { block() }.getOrElse { it.message ?: "Error" }
-        busy = false
-        snack.showSnackbar(msg)
+    fun refresh() {
+        scope.launch {
+            refreshing = true
+            val msg = runCatching { repo.refreshNew() }.fold(
+                onSuccess = { n -> if (n == 0) "Up to date" else "$n new video${if (n == 1) "" else "s"}" },
+                onFailure = { it.message ?: "Refresh failed" },
+            )
+            refreshing = false
+            // Picks up any channel whose first import was interrupted.
+            if (repo.hasPendingImports()) repo.syncInBackground()
+            snack.showSnackbar(msg)
+        }
     }
 
-    LaunchedEffect(Unit) { task { repo.seedIfEmpty(); "Library ready" } }
+    val tutorial = LocalTutorial.current
+    LaunchedEffect(Unit) { tutorial?.onHomeShown() }
+    LaunchedEffect(channels) { channels?.let { tutorial?.startIfNew(hasChannels = it.isNotEmpty()) } }
+    LaunchedEffect(tab) { if (tab == HomeTab.Channels) tutorial?.complete(TutorialStep.ChannelsTab) }
+    // The tutorial's library steps are on the Tricks tab (e.g. when replayed from Settings).
+    LaunchedEffect(tutorial?.step) { if (tutorial?.step == TutorialStep.OpenVideo) tab = HomeTab.Tricks }
+
+    // First launch: nothing is imported until channels are chosen, so go straight there once.
+    var offeredSources by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(channels) {
+        if (channels?.isEmpty() == true && !offeredSources) { offeredSources = true; onSources() }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Revolutions") },
+                title = { Text(tab.label) },
                 actions = {
-                    IconButton(onClick = { task { "${repo.syncAll()} new videos" } }, enabled = !busy) {
-                        Icon(Icons.Default.Refresh, "Refresh")
-                    }
-                    IconButton(onClick = { showAdd = true }) { Icon(Icons.Default.Add, "Add channel") }
+                    IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
                 },
             )
+        },
+        bottomBar = {
+            NavigationBar {
+                HomeTab.entries.forEach { t ->
+                    NavigationBarItem(
+                        modifier = if (t == HomeTab.Channels) Modifier.tutorialTarget(TutorialStep.ChannelsTab) else Modifier,
+                        selected = tab == t,
+                        onClick = { tab = t },
+                        icon = { Icon(t.icon, null) },
+                        label = { Text(t.label) },
+                    )
+                }
+            }
         },
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            OutlinedTextField(
-                value = query, onValueChange = { query = it },
-                placeholder = { Text("Search tricks") },
-                leadingIcon = { Icon(Icons.Default.Search, null) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-            )
-            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { FilterChip(onlyFav, { onlyFav = !onlyFav }, label = { Text("★") }) }
-                item { FilterChip(channelFilter == null, { channelFilter = null }, label = { Text("All") }) }
-                items(channels, key = { it.id }) { ch ->
-                    FilterChip(channelFilter == ch.id, { channelFilter = ch.id }, label = { Text(ch.title) })
+            SyncStatusLine(status)
+            val list = channels
+            when {
+                list == null -> Unit
+                list.isEmpty() -> EmptyState("Pick the channels you want to learn from.") {
+                    Button(onClick = onSources) { Text("Choose channels") }
+                }
+                tab == HomeTab.Tricks -> TricksTab(repo, refreshing, ::refresh, onOpen, onOpenLoop, onOpenTrick)
+                else -> ChannelsTab(repo, list, refreshing, ::refresh, onOpenChannel, onSources)
+            }
+        }
+    }
+}
+
+/** Tutorials from every channel, as a list of videos or grouped by trick. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TricksTab(
+    repo: Repository,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    onOpen: (String) -> Unit,
+    onOpenLoop: (String, Long) -> Unit,
+    onOpenTrick: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val index by repo.trickIndex.collectAsState(initial = null)
+    val recent by repo.recent.collectAsState(initial = emptyList())
+    val status by repo.status.collectAsState()
+    val channels by repo.channels.collectAsState(initial = emptyList())
+    var byTrick by rememberSaveable { mutableStateOf(false) }
+    var onlyFav by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var changingTrick by remember { mutableStateOf<VideoEntity?>(null) }
+    val videos by remember(query, onlyFav) { repo.videos(null, query, onlyFav) }.collectAsState(initial = null)
+
+    changingTrick?.let { v ->
+        val channelTitle = channels.firstOrNull { it.id == v.channelId }?.title.orEmpty()
+        ChangeTrickDialog(repo, VideoWithChannel(v, channelTitle), index, onDone = { changingTrick = null })
+    }
+
+    SearchField(query, { query = it }, "Search tricks", Modifier.padding(horizontal = Dimens.screen, vertical = 8.dp))
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.screen),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+            SegmentedButton(!byTrick, { byTrick = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Videos") }
+            SegmentedButton(byTrick, { byTrick = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("By trick") }
+        }
+        FavoritesChip(onlyFav) { onlyFav = !onlyFav }
+    }
+    Spacer(Modifier.height(8.dp))
+
+    // Only on the plain view, so it doesn't get in the way of a search.
+    val showRecent = query.isBlank() && !onlyFav && recent.isNotEmpty()
+    val idx = index
+    PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+        if (byTrick) {
+            val tricks = idx?.filter(query, onlyFav)
+            when {
+                tricks != null && tricks.isEmpty() && query.isNotBlank() -> EmptyState("No trick matches \"$query\".")
+                tricks != null && tricks.isEmpty() && onlyFav -> EmptyState("No favorites yet. Tap a video's star to add one.")
+                else -> LazyColumn(Modifier.fillMaxSize()) {
+                    if (showRecent) item(key = "recent") { RecentRow(recent, onOpen, onOpenLoop) }
+                    items(tricks.orEmpty(), key = { it.key }) { g -> TrickRow(g) { onOpenTrick(g.key) } }
+                    if (idx != null && idx.unmatched.isNotEmpty() && query.isBlank() && !onlyFav) item(key = "unmatched") {
+                        MediaRow(
+                            thumbnailUrl = idx.unmatched.first().video.thumbnailUrl,
+                            title = "Not matched to a trick",
+                            subtitle = "${idx.unmatched.size} videos",
+                            onClick = { onOpenTrick(TrickIndex.UNMATCHED_KEY) },
+                        )
+                    }
                 }
             }
-            LazyColumn(Modifier.fillMaxSize()) {
-                items(videos, key = { it.id }) { v ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onOpen(v.id) }.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AsyncImage(
-                            model = v.thumbnailUrl, contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.width(128.dp).aspectRatio(16f / 9f),
+        } else {
+            val list = videos
+            if (list != null && list.isEmpty()) {
+                EmptyState(
+                    when {
+                        status.running -> "Importing videos. They'll appear here as they arrive."
+                        query.isNotBlank() -> "Nothing matches \"$query\"."
+                        onlyFav -> "No favorites yet. Tap a video's star to add one."
+                        else -> "No tricks yet. Pull down to check for new videos."
+                    },
+                )
+            } else {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    if (showRecent) item(key = "recent") { RecentRow(recent, onOpen, onOpenLoop) }
+                    itemsIndexed(list.orEmpty(), key = { _, v -> v.id }) { i, v ->
+                        VideoRow(
+                            v,
+                            // The tutorial points at the first video: tap it, and later long-press it.
+                            modifier = if (i == 0) Modifier.tutorialTarget(TutorialStep.OpenVideo).tutorialTarget(TutorialStep.LongPress) else Modifier,
+                            showTricksState = false,
+                            onOpen = { onOpen(v.id) },
+                            onFavorite = { scope.launch { repo.toggleFavorite(v.id) } },
+                            onSetInTricks = { inTricks -> scope.launch { repo.setInTricks(v.id, inTricks) } },
+                            subtitle = idx?.trickOf(v.id)?.name,
+                            onChangeTrick = { changingTrick = v },
                         )
-                        Text(
-                            v.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
-                        )
-                        IconButton(onClick = { scope.launch { repo.toggleFavorite(v.id) } }) {
-                            Icon(if (v.favorite) Icons.Default.Star else Icons.Outlined.StarBorder, "Favorite")
-                        }
                     }
                 }
             }
         }
     }
+}
 
-    if (showAdd) {
-        var input by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showAdd = false },
-            title = { Text("Add channel") },
-            text = {
-                OutlinedTextField(input, { input = it }, singleLine = true,
-                    placeholder = { Text("@handle, channel URL, or name") })
-            },
-            confirmButton = {
-                TextButton(onClick = { showAdd = false; task { "Added ${repo.addChannel(input)}" } }) { Text("Add") }
-            },
-            dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } },
+/** A thin, non-blocking line under the top bar while syncing, or the last sync problem. */
+@Composable
+internal fun SyncStatusLine(status: SyncStatus) {
+    if (!status.running && status.message == null) return
+    Column(Modifier.fillMaxWidth()) {
+        val progress = status.progress
+        if (status.running) {
+            if (progress != null) LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
+            else LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        status.message?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (status.running) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = Dimens.screen, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+/**
+ * A video in a list. Tap to watch; long-press for its options (favorite, trick, Tricks).
+ * Favorites show a small star; there are no buttons on the row itself.
+ */
+@Composable
+internal fun VideoRow(
+    v: VideoEntity,
+    showTricksState: Boolean,
+    onOpen: () -> Unit,
+    onFavorite: () -> Unit,
+    onSetInTricks: (Boolean?) -> Unit,
+    modifier: Modifier = Modifier,
+    /** A second line: the trick in the library, the channel on a trick's page. */
+    subtitle: String? = null,
+    /** Colours the second line when it names the video's trick. */
+    accentSubtitle: Boolean = true,
+    onChangeTrick: (() -> Unit)? = null,
+) {
+    var menu by remember { mutableStateOf(false) }
+    val tutorial = LocalTutorial.current
+    // In a channel view, videos kept out of Tricks are dimmed but still openable.
+    val outOfTricks = showTricksState && !v.inTricks
+    Box(modifier) {
+        MediaRow(
+            thumbnailUrl = v.thumbnailUrl,
+            title = v.title,
+            subtitle = subtitle,
+            accentSubtitle = accentSubtitle,
+            note = if (outOfTricks) "Not in Tricks" else null,
+            dim = outOfTricks,
+            onClick = onOpen,
+            onLongClick = { menu = true; tutorial?.complete(TutorialStep.LongPress) },
+        ) {
+            if (v.favorite) {
+                Icon(Icons.Default.Star, "Favorite", Modifier.padding(end = 12.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+        DropdownMenu(menu, { menu = false }, offset = DpOffset(Dimens.screen, 0.dp)) {
+            DropdownMenuItem(
+                text = { Text(if (v.favorite) "Remove from favorites" else "Add to favorites") },
+                leadingIcon = { Icon(if (v.favorite) Icons.Outlined.StarBorder else Icons.Default.Star, null) },
+                onClick = { menu = false; onFavorite() },
+            )
+            if (onChangeTrick != null && v.inTricks) {
+                DropdownMenuItem(
+                    text = { Text("Change trick…") },
+                    leadingIcon = { Icon(Icons.Default.Edit, null) },
+                    onClick = { menu = false; onChangeTrick() },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(if (v.inTricks) "Remove from Tricks" else "Add to Tricks") },
+                leadingIcon = { Icon(if (v.inTricks) Icons.Default.RemoveCircleOutline else Icons.Default.AddCircleOutline, null) },
+                onClick = { menu = false; onSetInTricks(!v.inTricks) },
+            )
+            if (v.userKind != null) {
+                val auto = if (v.kind == Classifier.TUTORIAL) "in Tricks" else "out of Tricks"
+                DropdownMenuItem(
+                    text = { Text("Reset (automatic: $auto)") },
+                    leadingIcon = { Icon(Icons.Default.Restore, null) },
+                    onClick = { menu = false; onSetInTricks(null) },
+                )
+            }
+        }
+    }
+}
+
+/** "Pick up where you left off": saved loops and partly watched videos that have loops. */
+@Composable
+private fun RecentRow(items: List<RecentItem>, onOpen: (String) -> Unit, onOpenLoop: (String, Long) -> Unit) {
+    Column(Modifier.padding(bottom = 8.dp)) {
+        SectionHeader("Pick up where you left off", Modifier.padding(top = 0.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = Dimens.screen), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(items, key = { it.key }) { item ->
+                when (item) {
+                    is RecentItem.Loop -> {
+                        val l = item.row.loop
+                        val rate = LOOP_RATES.firstOrNull { it.first.name == l.lastRate }?.second
+                        RecentCard(
+                            thumbnailUrl = item.row.thumbnailUrl,
+                            icon = Icons.Default.Loop,
+                            headline = l.label,
+                            detail = listOfNotNull("${fmt(l.startSec)}–${l.endSec?.let(::fmt) ?: "end"}", rate).joinToString("  ·  "),
+                            videoTitle = item.row.videoTitle,
+                            onClick = { onOpenLoop(l.videoId, l.id) },
+                        )
+                    }
+                    is RecentItem.Continue -> {
+                        val v = item.row
+                        RecentCard(
+                            thumbnailUrl = v.thumbnailUrl,
+                            icon = Icons.Default.PlayArrow,
+                            headline = "Continue at ${fmt(v.resumeSec)}",
+                            detail = if (v.loopCount == 1) "1 saved loop" else "${v.loopCount} saved loops",
+                            videoTitle = v.title,
+                            onClick = { onOpen(v.id) },
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider(Modifier.padding(top = 16.dp))
+    }
+}
+
+@Composable
+private fun RecentCard(
+    thumbnailUrl: String?,
+    icon: ImageVector,
+    headline: String,
+    detail: String,
+    videoTitle: String,
+    onClick: () -> Unit,
+) {
+    Card(onClick = onClick, modifier = Modifier.width(184.dp)) {
+        AsyncImage(
+            model = thumbnailUrl, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
         )
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(4.dp))
+                Text(headline, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(videoTitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
