@@ -6,7 +6,9 @@ import androidx.core.content.edit
 import dev.revolutions.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -70,6 +72,23 @@ class Repository(
     suspend fun loopCount(channelId: String) = dao.loopCount(channelId)
     suspend fun saveSegment(s: SegmentEntity) = dao.insertSegment(s)
     suspend fun deleteSegment(s: SegmentEntity) = dao.deleteSegment(s)
+    suspend fun segment(id: Long) = dao.segment(id)
+
+    /** Records that a saved loop was practised, and at what speed, for the recent list. */
+    fun markLoopUsed(id: Long, rate: String) {
+        scope.launch { dao.markLoopUsed(id, System.currentTimeMillis(), rate) }
+    }
+
+    /**
+     * The library's "pick up where you left off" row: saved loops, plus partly watched videos
+     * that have a loop saved for them, newest first.
+     */
+    val recent: Flow<List<RecentItem>> =
+        combine(dao.recentLoops(RECENT_LIMIT), dao.continueVideos(RECENT_LIMIT)) { loops, videos ->
+            (loops.map { RecentItem.Loop(it) } + videos.map { RecentItem.Continue(it) })
+                .sortedByDescending { it.at }
+                .take(RECENT_LIMIT)
+        }
 
     /**
      * The video's width/height ratio. Stored ones are free; otherwise one videos.list call
@@ -342,11 +361,27 @@ class Repository(
     private companion object {
         const val TAG = "Repository"
         const val PREF_CLASSIFIER_VERSION = "classifier_version"
+        const val RECENT_LIMIT = 10
         /** Short videos (most Shorts) always start from the top. */
         const val RESUME_MIN_VIDEO_SEC = 90f
         const val RESUME_MIN_SEC = 10f
         const val RESUME_END_MARGIN_SEC = 15f
         const val ORIGIN_BUILTIN = "builtin"
         const val ORIGIN_USER = "user"
+    }
+}
+
+sealed interface RecentItem {
+    val at: Long
+    val key: String
+
+    data class Loop(val row: RecentLoopRow) : RecentItem {
+        override val at get() = row.at
+        override val key get() = "loop-${row.loop.id}"
+    }
+
+    data class Continue(val row: ContinueRow) : RecentItem {
+        override val at get() = row.lastPlayedAt
+        override val key get() = "video-${row.id}"
     }
 }

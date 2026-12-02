@@ -77,6 +77,29 @@ data class SegmentEntity(
     val endSec: Float?,
     val source: String, // "chapter" | "user"
     val elementId: String? = null,
+    /** Saved loops only: for the recent list and to restart at the speed last used. */
+    val createdAt: Long? = null,
+    val lastUsedAt: Long? = null,
+    /** [com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlaybackRate] name. */
+    val lastRate: String? = null,
+)
+
+/** A saved loop for the recent list. [at] is when it was last used (or saved). */
+data class RecentLoopRow(
+    @Embedded val loop: SegmentEntity,
+    val videoTitle: String,
+    val thumbnailUrl: String?,
+    val at: Long,
+)
+
+/** A partly watched video that has at least one saved loop. */
+data class ContinueRow(
+    val id: String,
+    val title: String,
+    val thumbnailUrl: String?,
+    val resumeSec: Float,
+    val lastPlayedAt: Long,
+    val loopCount: Int,
 )
 
 @Dao
@@ -145,13 +168,36 @@ interface YoyoDao {
     fun segments(videoId: String): Flow<List<SegmentEntity>>
     @Insert suspend fun insertSegments(s: List<SegmentEntity>)
     @Insert suspend fun insertSegment(s: SegmentEntity): Long
+    @Query("SELECT * FROM segments WHERE id = :id") suspend fun segment(id: Long): SegmentEntity?
+    @Query("UPDATE segments SET lastUsedAt = :at, lastRate = :rate WHERE id = :id")
+    suspend fun markLoopUsed(id: Long, at: Long, rate: String)
+    // Loops saved before v5 have no times; they fall back to when their video was last played.
+    @Query(
+        """SELECT s.*, v.title AS videoTitle, v.thumbnailUrl AS thumbnailUrl,
+               COALESCE(s.lastUsedAt, s.createdAt, v.lastPlayedAt, 0) AS at
+           FROM segments s JOIN videos v ON s.videoId = v.id
+           WHERE s.source = 'user' ORDER BY at DESC LIMIT :limit"""
+    )
+    fun recentLoops(limit: Int): Flow<List<RecentLoopRow>>
+    @Query(
+        """SELECT v.id, v.title, v.thumbnailUrl, v.resumeSec, v.lastPlayedAt,
+               (SELECT COUNT(*) FROM segments s WHERE s.videoId = v.id AND s.source = 'user') AS loopCount
+           FROM videos v
+           WHERE v.resumeSec IS NOT NULL AND v.lastPlayedAt IS NOT NULL
+             AND EXISTS (SELECT 1 FROM segments s WHERE s.videoId = v.id AND s.source = 'user')
+           ORDER BY v.lastPlayedAt DESC LIMIT :limit"""
+    )
+    fun continueVideos(limit: Int): Flow<List<ContinueRow>>
     @Delete suspend fun deleteSegment(s: SegmentEntity)
 }
 
 @Database(
     entities = [ChannelEntity::class, VideoEntity::class, SegmentEntity::class],
-    version = 4,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
+    version = 5,
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
+        AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
+    ],
 )
 abstract class YoyoDb : RoomDatabase() {
     abstract fun dao(): YoyoDao

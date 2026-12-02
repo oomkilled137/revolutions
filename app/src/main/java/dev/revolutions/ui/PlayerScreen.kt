@@ -42,7 +42,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerScreen(repo: Repository, videoId: String, onBack: () -> Unit) {
+fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val ctrl = remember { LoopController() }
     var video by remember { mutableStateOf<VideoEntity?>(null) }
@@ -57,9 +57,17 @@ fun PlayerScreen(repo: Repository, videoId: String, onBack: () -> Unit) {
     var resumedAt by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(videoId) {
         video = repo.video(videoId)
-        // Pick up where the user left off. If the player isn't ready yet, onReady loads the
-        // video at ctrl.time; if it is, this seeks.
-        video?.resumeSec?.let { r ->
+        // Opened from a recent loop: start looping it at the speed last used. Otherwise pick up
+        // where the user left off. If the player isn't ready yet, onReady loads the video at
+        // ctrl.time (and ctrl.rate); if it is, this seeks.
+        val loop = loopId?.let { repo.segment(it) }
+        if (loop != null) {
+            if (ctrl.step == RevolutionStep.Off) {
+                val rate = PlayerConstants.PlaybackRate.entries.firstOrNull { it.name == loop.lastRate }
+                    ?: PlayerConstants.PlaybackRate.RATE_1
+                ctrl.playSavedLoop(loop, rate)
+            }
+        } else video?.resumeSec?.let { r ->
             if (ctrl.time < 1f) { ctrl.seek(r); resumedAt = r }
         }
         aspect = repo.videoAspect(videoId)
@@ -89,6 +97,12 @@ fun PlayerScreen(repo: Repository, videoId: String, onBack: () -> Unit) {
     // The "Resumed at" note stays until the user moves on: hiding it on a timer shifted the
     // Revolution button up under a finger that was reaching for it.
     LaunchedEffect(ctrl.step) { if (ctrl.step != RevolutionStep.Off) resumedAt = null }
+
+    // Practising a saved loop moves it to the front of the recent list, with its speed.
+    val savedLoopId = ctrl.savedLoopId
+    LaunchedEffect(savedLoopId, ctrl.step, ctrl.rate) {
+        if (savedLoopId != null && ctrl.step == RevolutionStep.Looping) repo.markLoopUsed(savedLoopId, ctrl.rate.name)
+    }
 
     // Keep the screen on for a whole practice session while a loop runs.
     val hostView = LocalView.current
@@ -181,8 +195,10 @@ fun PlayerScreen(repo: Repository, videoId: String, onBack: () -> Unit) {
                     showSave = false
                     val a = ctrl.a; val b = ctrl.b
                     if (a != null && b != null && b > a) scope.launch {
-                        repo.saveSegment(SegmentEntity(videoId = videoId, label = label.ifBlank { "Loop" },
-                            startSec = a, endSec = b, source = "user"))
+                        val now = System.currentTimeMillis()
+                        val id = repo.saveSegment(SegmentEntity(videoId = videoId, label = label.ifBlank { "Loop" },
+                            startSec = a, endSec = b, source = "user", createdAt = now, lastUsedAt = now, lastRate = ctrl.rate.name))
+                        ctrl.savedLoopId = id
                     }
                 }) { Text("Save") }
             },

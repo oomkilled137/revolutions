@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.revolutions.data.Classifier
+import dev.revolutions.data.RecentItem
 import dev.revolutions.data.Repository
 import dev.revolutions.data.SyncStatus
 import dev.revolutions.data.VideoEntity
@@ -34,7 +35,13 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(repo: Repository, onOpen: (String) -> Unit, onSources: () -> Unit) {
+fun LibraryScreen(
+    repo: Repository,
+    onOpen: (String) -> Unit,
+    onOpenLoop: (videoId: String, loopId: Long) -> Unit,
+    onSources: () -> Unit,
+) {
+    val recent by repo.recent.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     var channelFilter by rememberSaveable { mutableStateOf<String?>(null) }
@@ -119,6 +126,10 @@ fun LibraryScreen(repo: Repository, onOpen: (String) -> Unit, onSources: () -> U
                         )
                     } else {
                         LazyColumn(Modifier.fillMaxSize()) {
+                            // Only on the plain Tricks view, so it doesn't get in the way of a search.
+                            if (channelFilter == null && query.isBlank() && !onlyFav && recent.isNotEmpty()) {
+                                item(key = "recent") { RecentRow(recent, onOpen, onOpenLoop) }
+                            }
                             items(list.orEmpty(), key = { it.id }) { v ->
                                 VideoRow(
                                     v,
@@ -210,5 +221,74 @@ private fun EmptyState(text: String) {
     // Scrollable so pull-to-refresh still works when the list is empty.
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp), contentAlignment = Alignment.Center) {
         Text(text, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** "Pick up where you left off": saved loops and partly watched videos that have loops. */
+@Composable
+private fun RecentRow(items: List<RecentItem>, onOpen: (String) -> Unit, onOpenLoop: (String, Long) -> Unit) {
+    Column(Modifier.padding(vertical = 8.dp)) {
+        Text(
+            "Pick up where you left off",
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        )
+        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(items, key = { it.key }) { item ->
+                when (item) {
+                    is RecentItem.Loop -> {
+                        val l = item.row.loop
+                        val rate = LOOP_RATES.firstOrNull { it.first.name == l.lastRate }?.second
+                        RecentCard(
+                            thumbnailUrl = item.row.thumbnailUrl,
+                            icon = Icons.Default.Loop,
+                            headline = l.label,
+                            detail = listOfNotNull("${fmt(l.startSec)}–${l.endSec?.let(::fmt) ?: "end"}", rate).joinToString("  ·  "),
+                            videoTitle = item.row.videoTitle,
+                            onClick = { onOpenLoop(l.videoId, l.id) },
+                        )
+                    }
+                    is RecentItem.Continue -> {
+                        val v = item.row
+                        RecentCard(
+                            thumbnailUrl = v.thumbnailUrl,
+                            icon = Icons.Default.PlayArrow,
+                            headline = "Continue at ${fmt(v.resumeSec)}",
+                            detail = if (v.loopCount == 1) "1 saved loop" else "${v.loopCount} saved loops",
+                            videoTitle = v.title,
+                            onClick = { onOpen(v.id) },
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider(Modifier.padding(top = 8.dp))
+    }
+}
+
+@Composable
+private fun RecentCard(
+    thumbnailUrl: String?,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    headline: String,
+    detail: String,
+    videoTitle: String,
+    onClick: () -> Unit,
+) {
+    Card(onClick = onClick, modifier = Modifier.width(184.dp)) {
+        AsyncImage(
+            model = thumbnailUrl, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+        )
+        Column(Modifier.padding(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(4.dp))
+                Text(headline, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(detail, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(videoTitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

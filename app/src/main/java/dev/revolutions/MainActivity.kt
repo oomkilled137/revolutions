@@ -12,7 +12,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.NavType
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import dev.revolutions.data.Repository
 import dev.revolutions.data.YouTubeApi
 import dev.revolutions.data.YoyoDb
@@ -52,13 +54,27 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(debugVideo) { if (debugVideo != null) nav.navigate("player/$debugVideo") }
                 NavHost(nav, startDestination = "library") {
                     composable("library") {
-                        LibraryScreen(repo, onOpen = { nav.navigate("player/$it") }, onSources = { nav.navigate("sources") })
+                        LibraryScreen(
+                            repo,
+                            onOpen = { nav.navigate("player/$it") },
+                            onOpenLoop = { video, loop -> nav.navigate("player/$video?loop=$loop") },
+                            onSources = { nav.navigate("sources") },
+                        )
                     }
                     composable("sources") {
                         SourcesScreen(repo, onBack = { nav.popBackStack() })
                     }
-                    composable("player/{videoId}") { entry ->
-                        PlayerScreen(repo, entry.arguments!!.getString("videoId")!!, onBack = { nav.popBackStack() })
+                    composable(
+                        "player/{videoId}?loop={loop}",
+                        arguments = listOf(navArgument("loop") { type = NavType.LongType; defaultValue = -1L }),
+                    ) { entry ->
+                        val args = entry.arguments!!
+                        PlayerScreen(
+                            repo,
+                            args.getString("videoId")!!,
+                            loopId = args.getLong("loop").takeIf { it >= 0 },
+                            onBack = { nav.popBackStack() },
+                        )
                     }
                 }
             }

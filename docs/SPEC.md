@@ -31,7 +31,7 @@ As of 2026-12-02 the app builds, installs and plays on a Galaxy S26. "Built" mea
 | F8 | Turn description chapter timestamps into ready-made sections | Should | Built |
 | F9 | Fullscreen practice mode in landscape and portrait. Vertically recorded videos (Shorts and other portrait uploads) open in full-screen portrait by default; shape comes from `videos.list` `player` embed size (fetched during import at no extra quota, or 1 unit the first time an older video is opened). The video gets as much of the screen as its shape allows and compact controls take the leftover strip, never covering it. Outside fullscreen the app is portrait-only | Should | Built |
 | F10 | Built-in channel list in code that grows with app updates. Nothing is imported until the user ticks a channel on the Sources screen; unticking deletes the channel with its videos, favorites and saved loops, after a confirmation showing the counts | Should | Built |
-| F11 | Daily background refresh | Could | Not started |
+| F11 | Keep the library fresh: refresh on app start and pull-to-refresh. A daily background job is deferred | Could | Partly built (no background job) |
 | F17 | Keep non-tutorial videos out of the Tricks view without deleting them. Long livestreams are detected with `videos.list` (1 unit per 50 videos); vlogs, business updates, sales, contests, reviews and similar by title rules in `data/Classifier.kt`. Shorts are kept. The user can move any video in or out of Tricks, and that choice survives re-syncs | Should | Built |
 | F12 | Tag loops with trick-database element IDs | Could | Not started |
 | F13 | Mirror view for left-handed players (#6) | Could | Not started |
@@ -88,7 +88,7 @@ The repository pulls video lists from the Data API into Room. The player screen 
 | --- | --- | --- |
 | channels | id, title, thumbnailUrl, uploadsPlaylistId, handle, origin, backfillToken, backfillDone, lastSyncedAt | One row per selected channel. `origin` is built-in or user; `handle` links a row to its built-in entry. `backfillToken`/`backfillDone` let a first import resume |
 | videos | id, channelId, title, publishedAt, thumbnailUrl, favorite, kind, userKind, durationSec, wasLive, aspect, resumeSec, lastPlayedAt | Deleted with their channel. `kind` is the automatic tutorial/other tag; `userKind` is the user's override and is never touched by sync. Descriptions are parsed for chapters during sync and never stored; thumbnails use the 320×180 size |
-| segments | id, videoId, label, startSec, endSec, source, elementId | `source` is chapter or user; a null `endSec` runs to the end of the video; `elementId` is reserved for the trick database |
+| segments | id, videoId, label, startSec, endSec, source, elementId, createdAt, lastUsedAt, lastRate | `source` is chapter or user; a null `endSec` runs to the end of the video; `elementId` is reserved for the trick database; the time and speed fields (saved loops only) feed the recent list |
 | tricks | id, name, aliases | Canonical trick names; aliases help match titles. Later sourced from the trick database |
 | video_tricks | videoId, trickId, source | `source` is auto or manual; manual links survive a re-sync |
 
@@ -96,7 +96,7 @@ The repository pulls video lists from the Data API into Room. The player screen 
 
 **Packages:** `data/` (API client, database, chapter parser, repository) and `ui/` (library and player screens). For now an application-level object hands out the repository instead of a dependency-injection framework.
 
-> Not yet in code: `tricks`, `video_tricks`. The schema is at version 4 (Room auto-migrations from 1); schemas are exported to `app/schemas/`. The database file is still named `yoyo.db`, and `android:allowBackup` is unset (defaults to true, so Android Auto Backup can copy the database to Google Drive).
+> Not yet in code: `tricks`, `video_tricks`. The schema is at version 5 (Room auto-migrations from 1); schemas are exported to `app/schemas/`. The database file is still named `yoyo.db`, and `android:allowBackup` is unset (defaults to true, so Android Auto Backup can copy the database to Google Drive).
 
 ## Key decisions
 
@@ -156,7 +156,7 @@ Exit: Revolution mode sets up a 3-second loop at 0.5× in a few taps, and it rep
 - [x] Check that all ten built-in handles resolve
 - [x] Built-in channel list offered on a Sources screen, opt-in, with removal (F10)
 - [x] Refresh on app start and pull-to-refresh (F11 scoped down: no daily background job for now)
-- [ ] A "recent loops" list on the library screen
+- [x] A "recent loops" list on the library screen: "Pick up where you left off" on the Tricks view, with saved loops (tap to loop at the last speed used) and partly watched videos that have a saved loop
 
 Exit: the library stays current without any manual steps.
 
