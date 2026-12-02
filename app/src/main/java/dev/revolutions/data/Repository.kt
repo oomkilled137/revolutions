@@ -3,16 +3,19 @@ package dev.revolutions.data
 import dev.revolutions.BuildConfig
 
 /**
- * Seed channels. Each entry is anything [resolveChannelId] accepts: @handle, channel URL, UC… id,
- * or a free-text name (falls back to search.list, 100 quota units, once).
- * @yotricks is confirmed; the other three are name searches — check the result in the app
- * and swap in the exact @handle if the wrong channel comes back.
+ * Built-in channels, by @handle. Each resolves with channels.list?forHandle (1 quota unit).
+ * A handle that doesn't resolve is skipped on first run rather than failing the whole import.
  */
 val SEED_CHANNELS = listOf(
+    "@yoyostorerewind",
+    "@g2jake",
     "@yotricks",
-    "Rewind yoyo English",
-    "YoYoRecreation",
-    "Mr Matio yoyo",
+    "@mrmatio",
+    "@offsetyoyo",
+    "@noel_vermillion",
+    "@Junyilin",
+    "@docpop",
+    "@slusnynet",
 )
 
 class Repository(private val dao: YoyoDao, private val api: YouTubeApi) {
