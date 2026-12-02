@@ -173,10 +173,10 @@ Exit: pick an element and see its tutorial clips from every channel.
 **Phase 4: Extras**
 
 - [x] Test whether mirror view is possible in the embedded player (F13): yes, built as a player menu toggle
-- [ ] Rep counter and pause between reps (F14)
-- [ ] Export and import loops as JSON for backup
+- [ ] Rep counter and pause between reps (F14): not planned for now
+- [ ] Export and import loops as JSON for backup: not planned for now
 
-Built ahead of Phase 3: trick grouping (F15, #3) and source and trick views (F16, #4). Not yet placed in a phase: Revolution auto mode (#2), tablet mode (#5).
+Built ahead of Phase 3: trick grouping (F15, #3) and source and trick views (F16, #4). Also built: "Open in YouTube" when a video can't play in the app. Later, not yet in a phase: Revolution auto mode (#2), tablet mode (#5).
 
 ## Risks and open questions
 
@@ -197,4 +197,4 @@ The biggest risk is outside our control: YouTube changing its embed rules, as it
 - [x] Import every upload, or only videos whose titles look like tutorials? Import everything and tag it; the main view shows tutorials only (F17)
 - [x] Mirror view for left-handed play: feasible and built (#6)
 - [ ] How should Revolutions read the trick database: a bundled JSON export, or a shared API? Paused: the database doesn't exist yet (#7)
-- [ ] Tablet layout: planned (#5)
+- [ ] Tablet layout: later (#5)
