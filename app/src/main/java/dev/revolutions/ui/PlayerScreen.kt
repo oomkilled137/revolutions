@@ -3,6 +3,11 @@ package dev.revolutions.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -41,7 +46,7 @@ import dev.revolutions.data.SegmentEntity
 import dev.revolutions.data.VideoEntity
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
     val scope = rememberCoroutineScope()
@@ -119,7 +124,8 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
     }
     val resumeNote = @Composable {
         resumedAt?.let { r ->
-            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Wraps onto two lines in the narrow landscape strip.
+            FlowRow(Modifier.padding(horizontal = 12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text("Resumed at ${fmt(r)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = { ctrl.seek(0f); resumedAt = null }) { Text("Start over") }
             }
@@ -367,22 +373,54 @@ private fun HorizontalPlayer(
 ) {
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
+    // Swiping the strip off to the right hides it; the video grows into the space as it goes.
+    // `offset` is how far the strip has been pushed out, 0 (shown) to its full width (hidden).
+    val stripWidth = 200.dp
+    val density = LocalDensity.current
+    val widthPx = with(density) { stripWidth.toPx() }
+    val offset = remember { Animatable(0f) }
+    val hidden = offset.targetValue >= widthPx
+    val drag = rememberDraggableState { delta -> scope.launch { offset.snapTo((offset.value + delta).coerceIn(0f, widthPx)) } }
+    fun settle(velocity: Float) = scope.launch {
+        val hide = velocity > 800f || (velocity > -800f && offset.value > widthPx / 3)
+        offset.animateTo(if (hide) widthPx else 0f)
+    }
+
     // Black behind the camera cutout margin so it reads as part of the video frame.
     Surface(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.displayCutout)) {
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxHeight().background(Color.Black), contentAlignment = Alignment.Center) {
                 player(Modifier.aspectRatio(aspect))
+                // With the strip hidden, a tap anywhere on the video brings it back.
+                if (hidden) Box(
+                    Modifier.matchParentSize().clickable(interactionSource = null, indication = null) {
+                        scope.launch { offset.animateTo(0f) }
+                    },
+                )
             }
-            Column(Modifier.width(200.dp).fillMaxHeight().verticalScroll(scroll)) {
-                controls()
-                HorizontalDivider(Modifier.padding(top = 4.dp))
-                Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f))
-                    menu()
+            Box(
+                Modifier.width(stripWidth - with(density) { offset.value.toDp() }).fillMaxHeight().clipToBounds()
+                    .draggable(drag, Orientation.Horizontal, onDragStopped = { v -> settle(v) }),
+            ) {
+                Column(
+                    Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(stripWidth).fillMaxHeight()
+                        .verticalScroll(scroll).padding(start = 8.dp),
+                ) {
+                    controls()
+                    HorizontalDivider(Modifier.padding(top = 4.dp))
+                    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f))
+                        menu()
+                    }
+                    // Picking a loop scrolls back up to the controls.
+                    sections(Modifier) { scope.launch { scroll.animateScrollTo(0) } }
                 }
-                // Picking a loop scrolls back up to the controls.
-                sections(Modifier) { scope.launch { scroll.animateScrollTo(0) } }
+                // Handle on the strip's edge, like the sheet's on vertical videos.
+                Box(
+                    Modifier.align(Alignment.CenterStart).padding(start = 2.dp).size(4.dp, 32.dp)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape),
+                )
             }
         }
     }
