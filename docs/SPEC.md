@@ -154,7 +154,7 @@ Exit: Revolution mode sets up a 3-second loop at 0.5× in a few taps, and it rep
 
 - [x] Check that all ten built-in handles resolve
 - [x] Built-in channel list offered on a Sources screen, opt-in, with removal (F10)
-- [ ] Daily background refresh (F11) and pull-to-refresh
+- [x] Refresh on app start and pull-to-refresh (F11 scoped down: no daily background job for now)
 - [ ] A "recent loops" list on the library screen
 
 Exit: the library stays current without any manual steps.

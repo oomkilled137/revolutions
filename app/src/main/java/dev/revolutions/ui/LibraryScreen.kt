@@ -1,6 +1,9 @@
 package dev.revolutions.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -39,6 +42,19 @@ fun LibraryScreen(repo: Repository, onOpen: (String) -> Unit, onSources: () -> U
     var query by rememberSaveable { mutableStateOf("") }
 
     val status by repo.status.collectAsState()
+    var refreshing by remember { mutableStateOf(false) }
+
+    fun refresh() = scope.launch {
+        refreshing = true
+        val msg = runCatching { repo.refreshNew() }.fold(
+            onSuccess = { n -> if (n == 0) "Up to date" else "$n new video${if (n == 1) "" else "s"}" },
+            onFailure = { it.message ?: "Refresh failed" },
+        )
+        refreshing = false
+        // Picks up any channel whose first import was interrupted.
+        if (repo.hasPendingImports()) repo.syncInBackground()
+        snack.showSnackbar(msg)
+    }
     val loadedChannels by repo.channels.collectAsState(initial = null)
     val channels = loadedChannels.orEmpty()
     // First launch: nothing is imported until sources are chosen, so go straight there once.
@@ -60,9 +76,6 @@ fun LibraryScreen(repo: Repository, onOpen: (String) -> Unit, onSources: () -> U
             TopAppBar(
                 title = { Text(channelTitle ?: "Revolutions", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
-                    IconButton(onClick = repo::syncInBackground, enabled = !status.running) {
-                        Icon(Icons.Default.Refresh, "Refresh")
-                    }
                     IconButton(onClick = onSources) { Icon(Icons.Default.Subscriptions, "Sources") }
                 },
             )
@@ -92,26 +105,30 @@ fun LibraryScreen(repo: Repository, onOpen: (String) -> Unit, onSources: () -> U
                     Spacer(Modifier.height(12.dp))
                     Button(onClick = onSources) { Text("Choose sources") }
                 }
-            } else if (list != null && list.isEmpty()) {
-                EmptyState(
-                    when {
-                        status.running -> "Importing videos. They'll appear here as they arrive."
-                        query.isNotBlank() -> "Nothing matches \"$query\"."
-                        onlyFav -> "No favorites here yet."
-                        channelFilter != null -> "No videos from this channel yet."
-                        else -> "No tricks yet. Pull in videos with Refresh, or add sources."
-                    },
-                )
             } else {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(list.orEmpty(), key = { it.id }) { v ->
-                        VideoRow(
-                            v,
-                            showTricksState = channelFilter != null,
-                            onOpen = { onOpen(v.id) },
-                            onFavorite = { scope.launch { repo.toggleFavorite(v.id) } },
-                            onSetInTricks = { inTricks -> scope.launch { repo.setInTricks(v.id, inTricks) } },
+                PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refresh() }, modifier = Modifier.fillMaxSize()) {
+                    if (list != null && list.isEmpty()) {
+                        EmptyState(
+                            when {
+                                status.running -> "Importing videos. They'll appear here as they arrive."
+                                query.isNotBlank() -> "Nothing matches \"$query\"."
+                                onlyFav -> "No favorites here yet."
+                                channelFilter != null -> "No videos from this channel yet."
+                                else -> "No tricks yet. Pull down to check for new videos, or add sources."
+                            },
                         )
+                    } else {
+                        LazyColumn(Modifier.fillMaxSize()) {
+                            items(list.orEmpty(), key = { it.id }) { v ->
+                                VideoRow(
+                                    v,
+                                    showTricksState = channelFilter != null,
+                                    onOpen = { onOpen(v.id) },
+                                    onFavorite = { scope.launch { repo.toggleFavorite(v.id) } },
+                                    onSetInTricks = { inTricks -> scope.launch { repo.setInTricks(v.id, inTricks) } },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -190,7 +207,8 @@ private fun VideoRow(
 
 @Composable
 private fun EmptyState(text: String) {
-    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+    // Scrollable so pull-to-refresh still works when the list is empty.
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp), contentAlignment = Alignment.Center) {
         Text(text, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

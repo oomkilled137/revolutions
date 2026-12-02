@@ -51,6 +51,8 @@ class Repository(
 ) {
     private val key = BuildConfig.YOUTUBE_API_KEY
     private val syncLock = Mutex()
+    /** Guards checks for new uploads, which both startup sync and pull-to-refresh run. */
+    private val refreshLock = Mutex()
     private val _status = MutableStateFlow(SyncStatus())
     val status: StateFlow<SyncStatus> = _status.asStateFlow()
 
@@ -75,6 +77,21 @@ class Repository(
     fun syncInBackground() {
         scope.launch { runSync() }
     }
+
+    /**
+     * Checks every fully imported channel for new uploads (usually 1 unit each) and returns
+     * how many videos were added. Channels still on their first import are left to the
+     * background sync, which already fetched their newest page.
+     */
+    suspend fun refreshNew(): Int = refreshLock.withLock {
+        requireKey()
+        var added = 0
+        for (ch in dao.channelsOnce().filter { it.backfillDone }) step { added += syncNew(ch) }
+        added
+    }
+
+    /** True while any channel is still on its first import. */
+    suspend fun hasPendingImports() = dao.channelsOnce().any { !it.backfillDone }
 
     /** Resolves a built-in channel by handle, stores it and starts importing its videos. */
     suspend fun addBuiltIn(channel: BuiltInChannel) {
@@ -122,7 +139,7 @@ class Repository(
             _status.value = SyncStatus(running = true, message = "Checking for new videos…")
 
             // New videos on channels that are fully imported: usually one call each.
-            for (ch in all.filter { it.backfillDone }) step { syncNew(ch) }
+            refreshNew()
 
             // Channels still importing: newest page of each first so every channel shows up
             // quickly, then the rest of their history.
@@ -211,16 +228,19 @@ class Repository(
      * Pages the uploads playlist (newest first) and stops at the first video already stored,
      * so a routine refresh is usually a single 1-unit call per channel.
      */
-    private suspend fun syncNew(ch: ChannelEntity) {
+    private suspend fun syncNew(ch: ChannelEntity): Int {
         var token: String? = null
+        var added = 0
         do {
             val page = storePage(ch, token, stopAtKnown = true)
+            added += page.added
             token = page.nextToken
         } while (token != null && !page.hitKnown)
         dao.markSynced(ch.id, System.currentTimeMillis())
+        return added
     }
 
-    private class PageResult(val nextToken: String?, val hitKnown: Boolean)
+    private class PageResult(val nextToken: String?, val hitKnown: Boolean, val added: Int)
 
     private suspend fun storePage(ch: ChannelEntity, token: String?, stopAtKnown: Boolean): PageResult {
         val page = api.playlistItems(ch.uploadsPlaylistId, token, key = key)
@@ -250,7 +270,7 @@ class Repository(
         dao.insertVideos(fresh)
         dao.insertSegments(chapters)
         classify(fresh.map { VideoTitle(it.id, it.title) })
-        return PageResult(page.nextPageToken, hitKnown)
+        return PageResult(page.nextPageToken, hitKnown, fresh.size)
     }
 
     /** Classifies anything left unclassified, e.g. videos stored before classification existed. */
