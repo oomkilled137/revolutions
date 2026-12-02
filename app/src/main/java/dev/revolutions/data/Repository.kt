@@ -74,6 +74,7 @@ class Repository(
     suspend fun loopCount(channelId: String) = dao.loopCount(channelId)
     suspend fun saveSegment(s: SegmentEntity) = dao.insertSegment(s)
     suspend fun deleteSegment(s: SegmentEntity) = dao.deleteSegment(s)
+    suspend fun updateSegment(s: SegmentEntity) = dao.updateSegment(s)
     suspend fun segment(id: Long) = dao.segment(id)
 
     /** Every video in Tricks, grouped by the trick it teaches. Rebuilt off the main thread. */

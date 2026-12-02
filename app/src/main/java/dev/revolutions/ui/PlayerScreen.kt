@@ -224,24 +224,52 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
     }
 
     if (showSave) {
-        var label by remember { mutableStateOf("") }
+        // Practising a saved loop: offer to update it rather than save a duplicate.
+        val existing = segments.firstOrNull { it.id == ctrl.savedLoopId && it.source == "user" }
+        var label by remember { mutableStateOf(existing?.label.orEmpty()) }
+        val a = ctrl.a; val b = ctrl.b
+        val valid = a != null && b != null && b > a
+        fun saveNew() = scope.launch {
+            if (!valid) return@launch
+            val now = System.currentTimeMillis()
+            val id = repo.saveSegment(SegmentEntity(videoId = videoId, label = label.ifBlank { "Loop" },
+                startSec = a!!, endSec = b, source = "user", createdAt = now, lastUsedAt = now, lastRate = ctrl.rate.name))
+            ctrl.savedLoopId = id
+        }
         AlertDialog(
             onDismissRequest = { showSave = false },
-            title = { Text("Save loop ${fmt(ctrl.a ?: 0f)} – ${fmt(ctrl.b ?: 0f)}") },
-            text = { OutlinedTextField(label, { label = it }, singleLine = true, placeholder = { Text("e.g. Trapeze catch") }) },
-            confirmButton = {
-                TextButton(onClick = {
-                    showSave = false
-                    val a = ctrl.a; val b = ctrl.b
-                    if (a != null && b != null && b > a) scope.launch {
-                        val now = System.currentTimeMillis()
-                        val id = repo.saveSegment(SegmentEntity(videoId = videoId, label = label.ifBlank { "Loop" },
-                            startSec = a, endSec = b, source = "user", createdAt = now, lastUsedAt = now, lastRate = ctrl.rate.name))
-                        ctrl.savedLoopId = id
+            title = { Text("Save loop ${fmt(a ?: 0f)} – ${fmt(b ?: 0f)}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (existing != null) {
+                        Text(
+                            "You're practising “${existing.label}” (${fmt(existing.startSec)} – ${existing.endSec?.let(::fmt) ?: "end"}). " +
+                                "Update it, or keep it and save this as a new loop.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
-                }) { Text("Save") }
+                    OutlinedTextField(label, { label = it }, singleLine = true, placeholder = { Text("e.g. Trapeze catch") })
+                }
             },
-            dismissButton = { TextButton(onClick = { showSave = false }) { Text("Cancel") } },
+            confirmButton = {
+                if (existing != null) {
+                    TextButton(onClick = {
+                        showSave = false
+                        if (valid) scope.launch {
+                            repo.updateSegment(existing.copy(label = label.ifBlank { existing.label }, startSec = a!!, endSec = b,
+                                lastUsedAt = System.currentTimeMillis(), lastRate = ctrl.rate.name))
+                        }
+                    }) { Text("Update") }
+                } else {
+                    TextButton(onClick = { showSave = false; saveNew() }) { Text("Save") }
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { showSave = false }) { Text("Cancel") }
+                    if (existing != null) TextButton(onClick = { showSave = false; saveNew() }) { Text("Save as new") }
+                }
+            },
         )
     }
 }

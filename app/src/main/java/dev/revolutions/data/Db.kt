@@ -213,6 +213,7 @@ interface YoyoDao {
     )
     fun continueVideos(limit: Int): Flow<List<ContinueRow>>
     @Delete suspend fun deleteSegment(s: SegmentEntity)
+    @Update suspend fun updateSegment(s: SegmentEntity)
 }
 
 @Database(
