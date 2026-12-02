@@ -3,6 +3,13 @@ package dev.revolutions.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -50,13 +57,13 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?, onBack: () ->
     var showSave by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var hideOverlay by remember { mutableStateOf(YouTubeOverlayHack.isEnabled(context)) }
-    var menu by remember { mutableStateOf(false) }
+    /** Landscape fullscreen for horizontal videos; vertical videos are always fullscreen. */
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     var aspect by remember { mutableStateOf<Float?>(null) }
-    var autoFullscreenDone by rememberSaveable { mutableStateOf(false) }
     var resumedAt by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(videoId) {
         video = repo.video(videoId)
+        aspect = video?.aspect
         // Opened from a recent loop: start looping it at the speed last used. Otherwise pick up
         // where the user left off. If the player isn't ready yet, onReady loads the video at
         // ctrl.time (and ctrl.rate); if it is, this seeks.
@@ -70,16 +77,11 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?, onBack: () ->
         } else video?.resumeSec?.let { r ->
             if (ctrl.time < 1f) { ctrl.seek(r); resumedAt = r }
         }
-        aspect = repo.videoAspect(videoId)
-        // Vertical videos open in fullscreen portrait by default (once per visit).
-        if (!autoFullscreenDone) {
-            autoFullscreenDone = true
-            if (aspect?.let { it < 1f } == true) fullscreen = true
-        }
+        if (aspect == null) aspect = repo.videoAspect(videoId)
     }
     val vertical = aspect?.let { it < 1f } == true
-    FullscreenWindowEffect(fullscreen, vertical)
-    BackHandler(enabled = fullscreen) { fullscreen = false }
+    FullscreenWindowEffect(fullscreen || vertical, vertical)
+    BackHandler(enabled = fullscreen && !vertical) { fullscreen = false }
 
     // One player instance that moves between layouts, so switching doesn't reload the video.
     // The overlay hack must be installed before the player page loads, so toggling it
@@ -112,75 +114,68 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?, onBack: () ->
         onDispose { hostView.keepScreenOn = false }
     }
 
-    if (fullscreen) {
+    val overflowMenu = @Composable {
+        PlayerMenu(hideOverlay) {
+            hideOverlay = !hideOverlay
+            YouTubeOverlayHack.setEnabled(context, hideOverlay)
+        }
+    }
+    val resumeNote = @Composable {
+        resumedAt?.let { r ->
+            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Resumed at ${fmt(r)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { ctrl.seek(0f); resumedAt = null }) { Text("Start over") }
+            }
+        }
+    }
+    val sections = @Composable { mod: Modifier, afterPick: () -> Unit ->
+        SectionsList(
+            segments,
+            onLoop = { ctrl.loopSection(it); afterPick() },
+            onDelete = { s -> scope.launch { repo.deleteSegment(s) } },
+            modifier = mod,
+        )
+    }
+
+    if (vertical) {
+        VerticalPlayer(
+            title = video?.title.orEmpty(),
+            player = { player(it) },
+            aspect = aspect ?: (9f / 16f),
+            controls = {
+                resumeNote()
+                FullscreenControls(ctrl, onSave = { showSave = true }, onExit = null, modifier = Modifier.fillMaxWidth())
+            },
+            menu = overflowMenu,
+            sections = sections,
+        )
+    } else if (fullscreen) {
         // Black behind the camera cutout margin so it reads as part of the video frame.
         Surface(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.displayCutout)) {
-            val controls = @Composable { mod: Modifier ->
-                FullscreenControls(ctrl, onSave = { showSave = true }, onExit = { fullscreen = false }, stacked = !vertical, modifier = mod)
-            }
-            if (vertical) {
-                Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
-                        player(Modifier.aspectRatio(aspect ?: (9f / 16f)))
-                    }
-                    controls(Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxHeight().background(Color.Black), contentAlignment = Alignment.Center) {
+                    player(Modifier.aspectRatio(aspect ?: (16f / 9f)))
                 }
-            } else {
-                Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f).fillMaxHeight().background(Color.Black), contentAlignment = Alignment.Center) {
-                        player(Modifier.aspectRatio(aspect ?: (16f / 9f)))
-                    }
-                    controls(Modifier.width(184.dp).fillMaxHeight())
-                }
+                FullscreenControls(
+                    ctrl, onSave = { showSave = true }, onExit = { fullscreen = false }, stacked = true,
+                    modifier = Modifier.width(184.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
+                )
             }
         }
     } else Scaffold(topBar = {
         TopAppBar(
             title = { Text(video?.title ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            actions = {
-                Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
-                    DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Hide YouTube overlay") },
-                            trailingIcon = { Checkbox(hideOverlay, onCheckedChange = null) },
-                            onClick = {
-                                menu = false
-                                hideOverlay = !hideOverlay
-                                YouTubeOverlayHack.setEnabled(context, hideOverlay)
-                            },
-                        )
-                    }
-                }
-            },
+            actions = { overflowMenu() },
         )
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             player(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
             Transport(ctrl, onFullscreen = { fullscreen = true })
-            resumedAt?.let { r ->
-                Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Resumed at ${fmt(r)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { ctrl.seek(0f); resumedAt = null }) { Text("Start over") }
-                }
-            }
+            resumeNote()
             RevolutionPanel(ctrl, onSave = { showSave = true })
             HorizontalDivider()
-            Text("Sections", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(12.dp, 8.dp))
-            LazyColumn(Modifier.fillMaxSize()) {
-                items(segments, key = { it.id }) { s ->
-                    ListItem(
-                        supportingContent = { Text("${fmt(s.startSec)} – ${s.endSec?.let(::fmt) ?: "end"}  ·  ${s.source}") },
-                        trailingContent = {
-                            if (s.source == "user") IconButton(onClick = { scope.launch { repo.deleteSegment(s) } }) {
-                                Icon(Icons.Default.Delete, "Delete")
-                            }
-                        },
-                        modifier = Modifier.clickable { ctrl.loopSection(s) },
-                    ) { Text(s.label) }
-                }
-            }
+            sections(Modifier.fillMaxSize()) {}
         }
     }
 
@@ -271,3 +266,113 @@ private fun Transport(ctrl: LoopController, onFullscreen: () -> Unit) {
 }
 
 private const val TAG = "Player"
+
+/**
+ * Vertical videos: fullscreen portrait is the player itself, so Back goes to the list. The
+ * strip under the video is the top of a sheet; pulling it up shows the loops and sections.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VerticalPlayer(
+    title: String,
+    player: @Composable (Modifier) -> Unit,
+    aspect: Float,
+    controls: @Composable ColumnScope.() -> Unit,
+    menu: @Composable () -> Unit,
+    /** The list of loops; the callback runs after one is picked. */
+    sections: @Composable (Modifier, () -> Unit) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val sheet = rememberBottomSheetScaffoldState()
+    val expanded = sheet.bottomSheetState.targetValue == SheetValue.Expanded
+    BackHandler(enabled = expanded) { scope.launch { sheet.bottomSheetState.partialExpand() } }
+    // The collapsed sheet is exactly the controls strip; the video gets the rest of the screen.
+    var peekPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val peek = with(density) { peekPx.toDp() }
+    val screenHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+
+    BottomSheetScaffold(
+        scaffoldState = sheet,
+        sheetPeekHeight = peek,
+        sheetDragHandle = null,
+        sheetShape = MaterialTheme.shapes.large.copy(bottomStart = CornerSize(0), bottomEnd = CornerSize(0)),
+        containerColor = Color.Black,
+        sheetContent = {
+            Column(Modifier.fillMaxWidth().onSizeChanged { peekPx = it.height }) {
+                Box(
+                    Modifier.fillMaxWidth().clickable {
+                        scope.launch { if (expanded) sheet.bottomSheetState.partialExpand() else sheet.bottomSheetState.expand() }
+                    }.padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape))
+                }
+                controls()
+            }
+            Column(Modifier.fillMaxWidth().height(screenHeight * 0.6f)) {
+                HorizontalDivider()
+                Row(Modifier.padding(start = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f))
+                    menu()
+                }
+                // Picking a loop closes the sheet so the video is in view.
+                sections(Modifier.fillMaxSize()) { scope.launch { sheet.bottomSheetState.partialExpand() } }
+            }
+        },
+    ) {
+        Box(
+            Modifier.fillMaxSize().padding(bottom = peek).windowInsetsPadding(WindowInsets.displayCutout),
+            contentAlignment = Alignment.Center,
+        ) { player(Modifier.aspectRatio(aspect)) }
+    }
+}
+
+@Composable
+private fun PlayerMenu(hideOverlay: Boolean, onToggleOverlay: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Hide YouTube overlay") },
+                trailingIcon = { Checkbox(hideOverlay, onCheckedChange = null) },
+                onClick = { open = false; onToggleOverlay() },
+            )
+        }
+    }
+}
+
+/** Saved loops and chapters; tapping one loops it. */
+@Composable
+private fun SectionsList(
+    segments: List<SegmentEntity>,
+    onLoop: (SegmentEntity) -> Unit,
+    onDelete: (SegmentEntity) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        Text("Loops and sections", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(16.dp, 8.dp))
+        if (segments.isEmpty()) {
+            Text(
+                "No saved loops yet. Set one up with Revolution, then Save.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(segments, key = { it.id }) { s ->
+                ListItem(
+                    supportingContent = {
+                        Text("${fmt(s.startSec)} – ${s.endSec?.let(::fmt) ?: "end"}  ·  ${if (s.source == "user") "saved loop" else "chapter"}")
+                    },
+                    trailingContent = {
+                        if (s.source == "user") IconButton(onClick = { onDelete(s) }) { Icon(Icons.Default.Delete, "Delete") }
+                    },
+                    modifier = Modifier.clickable { onLoop(s) },
+                ) { Text(s.label) }
+            }
+        }
+    }
+}

@@ -4,8 +4,6 @@ import android.annotation.SuppressLint
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Loop
@@ -58,13 +56,14 @@ fun FullscreenWindowEffect(fullscreen: Boolean, vertical: Boolean) {
 fun FullscreenControls(
     ctrl: LoopController,
     onSave: () -> Unit,
-    onExit: () -> Unit,
+    /** Null when fullscreen is the only layout (vertical videos): no exit button. */
+    onExit: (() -> Unit)?,
     modifier: Modifier = Modifier,
     /** Narrow side strip (landscape): give the seek bar its own row. */
     stacked: Boolean = false,
 ) {
     Column(
-        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         SeekBar(ctrl, onExit, stacked)
@@ -112,14 +111,14 @@ fun FullscreenControls(
 }
 
 @Composable
-private fun SeekBar(ctrl: LoopController, onExit: () -> Unit, stacked: Boolean) {
+private fun SeekBar(ctrl: LoopController, onExit: (() -> Unit)?, stacked: Boolean) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     val playPause = @Composable {
         IconButton(onClick = ctrl::togglePlay) {
             Icon(if (ctrl.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (ctrl.playing) "Pause" else "Play")
         }
     }
-    val exit = @Composable { IconButton(onClick = onExit) { Icon(Icons.Default.FullscreenExit, "Exit fullscreen") } }
+    val exit = @Composable { if (onExit != null) IconButton(onClick = onExit) { Icon(Icons.Default.FullscreenExit, "Exit fullscreen") } }
     val slider = @Composable { mod: Modifier ->
         Slider(
             value = dragging ?: ctrl.time,
