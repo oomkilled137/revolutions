@@ -26,6 +26,8 @@ import dev.revolutions.data.Classifier
 import dev.revolutions.data.RecentItem
 import dev.revolutions.data.Repository
 import dev.revolutions.data.SyncStatus
+import dev.revolutions.data.TrickIndex
+import dev.revolutions.data.VideoWithChannel
 import dev.revolutions.data.VideoEntity
 import kotlinx.coroutines.launch
 
@@ -39,8 +41,12 @@ fun LibraryScreen(
     repo: Repository,
     onOpen: (String) -> Unit,
     onOpenLoop: (videoId: String, loopId: Long) -> Unit,
+    onOpenTrick: (key: String) -> Unit,
     onSources: () -> Unit,
 ) {
+    val trickIndex by repo.trickIndex.collectAsState(initial = null)
+    var byTrick by rememberSaveable { mutableStateOf(false) }
+    var changingTrick by remember { mutableStateOf<VideoEntity?>(null) }
     val recent by repo.recent.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
@@ -78,6 +84,11 @@ fun LibraryScreen(
         if (loadedChannels != null && channelFilter != null && channels.none { it.id == channelFilter }) channelFilter = null
     }
 
+    changingTrick?.let { v ->
+        val channelTitle = channels.firstOrNull { it.id == v.channelId }?.title.orEmpty()
+        ChangeTrickDialog(repo, VideoWithChannel(v, channelTitle), trickIndex, onDone = { changingTrick = null })
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -105,7 +116,14 @@ fun LibraryScreen(
                     FilterChip(channelFilter == ch.id, { channelFilter = ch.id }, label = { Text(ch.title) })
                 }
             }
+            if (channelFilter == null && loadedChannels?.isEmpty() == false) {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    SegmentedButton(!byTrick, { byTrick = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Videos") }
+                    SegmentedButton(byTrick, { byTrick = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("By trick") }
+                }
+            }
             val list = videos
+            val index = trickIndex
             if (loadedChannels?.isEmpty() == true) {
                 Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Pick the channels you want to learn from.", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -114,7 +132,23 @@ fun LibraryScreen(
                 }
             } else {
                 PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refresh() }, modifier = Modifier.fillMaxSize()) {
-                    if (list != null && list.isEmpty()) {
+                    if (channelFilter == null && byTrick) {
+                        val tricks = index?.filter(query, onlyFav)
+                        if (tricks != null && tricks.isEmpty() && query.isNotBlank()) EmptyState("No trick matches \"$query\".")
+                        else LazyColumn(Modifier.fillMaxSize()) {
+                            if (query.isBlank() && !onlyFav && recent.isNotEmpty()) {
+                                item(key = "recent") { RecentRow(recent, onOpen, onOpenLoop) }
+                            }
+                            items(tricks.orEmpty(), key = { it.key }) { g -> TrickRow(g) { onOpenTrick(g.key) } }
+                            if (index != null && index.unmatched.isNotEmpty() && query.isBlank() && !onlyFav) item(key = "unmatched") {
+                                ListItem(
+                                    headlineContent = { Text("Not matched to a trick") },
+                                    supportingContent = { Text("${index.unmatched.size} videos") },
+                                    modifier = Modifier.clickable { onOpenTrick(TrickIndex.UNMATCHED_KEY) },
+                                )
+                            }
+                        }
+                    } else if (list != null && list.isEmpty()) {
                         EmptyState(
                             when {
                                 status.running -> "Importing videos. They'll appear here as they arrive."
@@ -137,6 +171,8 @@ fun LibraryScreen(
                                     onOpen = { onOpen(v.id) },
                                     onFavorite = { scope.launch { repo.toggleFavorite(v.id) } },
                                     onSetInTricks = { inTricks -> scope.launch { repo.setInTricks(v.id, inTricks) } },
+                                    subtitle = index?.trickOf(v.id)?.name,
+                                    onChangeTrick = if (v.inTricks) ({ changingTrick = v }) else null,
                                 )
                             }
                         }
@@ -170,12 +206,15 @@ private fun SyncStatusLine(status: SyncStatus) {
 }
 
 @Composable
-private fun VideoRow(
+internal fun VideoRow(
     v: VideoEntity,
     showTricksState: Boolean,
     onOpen: () -> Unit,
     onFavorite: () -> Unit,
     onSetInTricks: (Boolean?) -> Unit,
+    /** A second line: the trick in the library, the channel on a trick's page. */
+    subtitle: String? = null,
+    onChangeTrick: (() -> Unit)? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(
@@ -190,6 +229,10 @@ private fun VideoRow(
         )
         Column(Modifier.weight(1f).padding(horizontal = 10.dp).alpha(dim)) {
             Text(v.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            subtitle?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
             if (showTricksState && !v.inTricks) {
                 Text("Not in Tricks", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -200,6 +243,9 @@ private fun VideoRow(
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
             DropdownMenu(menu, { menu = false }) {
+                if (onChangeTrick != null) {
+                    DropdownMenuItem(text = { Text("Change trick…") }, onClick = { menu = false; onChangeTrick() })
+                }
                 DropdownMenuItem(
                     text = { Text(if (v.inTricks) "Remove from Tricks" else "Add to Tricks") },
                     onClick = { menu = false; onSetInTricks(!v.inTricks) },

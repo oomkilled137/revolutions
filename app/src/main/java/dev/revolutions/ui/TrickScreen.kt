@@ -1,0 +1,199 @@
+package dev.revolutions.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import dev.revolutions.data.Repository
+import dev.revolutions.data.TrickGroup
+import dev.revolutions.data.TrickIndex
+import dev.revolutions.data.TrickNamer
+import dev.revolutions.data.VideoWithChannel
+import kotlinx.coroutines.launch
+
+/** One trick in the "By trick" list. */
+@Composable
+fun TrickRow(g: TrickGroup, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(g.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = {
+            val videos = if (g.videos.size == 1) "1 video" else "${g.videos.size} videos"
+            val channels = if (g.channelCount > 1) "  ·  ${g.channelCount} channels" else "  ·  ${g.videos.first().channelTitle}"
+            Text(videos + channels, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        leadingContent = {
+            AsyncImage(
+                model = g.videos.first().video.thumbnailUrl, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.width(96.dp).aspectRatio(16f / 9f),
+            )
+        },
+        trailingContent = { if (g.style != TrickNamer.DEFAULT_STYLE) StyleBadge(g.style) },
+        modifier = Modifier.clickable(onClick = onClick),
+    )
+}
+
+@Composable
+fun StyleBadge(style: String) {
+    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
+        Text(style, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+    }
+}
+
+/** The tricks matching a search: by trick name or by any of its videos' titles. */
+fun TrickIndex.filter(query: String, onlyFav: Boolean): List<TrickGroup> {
+    val q = query.trim()
+    return groups.filter { g ->
+        (!onlyFav || g.videos.any { it.video.favorite }) &&
+            (q.isEmpty() || g.name.contains(q, ignoreCase = true) || g.videos.any { it.video.title.contains(q, ignoreCase = true) })
+    }
+}
+
+/** Every video for one trick, across channels; or the videos not matched to any trick. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, onBack: () -> Unit) {
+    val index by repo.trickIndex.collectAsState(initial = null)
+    val scope = rememberCoroutineScope()
+    // A rename changes the key; follow the trick to its new one.
+    var key by rememberSaveable { mutableStateOf(trickKey) }
+    val unmatched = key == TrickIndex.UNMATCHED_KEY
+    val group = index?.group(key)
+    var renaming by remember { mutableStateOf(false) }
+    var changing by remember { mutableStateOf<VideoWithChannel?>(null) }
+    val snack = remember { SnackbarHostState() }
+
+    Scaffold(snackbarHost = { SnackbarHost(snack) }, topBar = {
+        TopAppBar(
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (unmatched) "Not matched to a trick" else group?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
+                    group?.style?.takeIf { it != TrickNamer.DEFAULT_STYLE }?.let { Spacer(Modifier.width(8.dp)); StyleBadge(it) }
+                }
+            },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            actions = {
+                if (group != null) IconButton(onClick = { renaming = true }) { Icon(Icons.Default.Edit, "Rename or merge") }
+            },
+        )
+    }) { pad ->
+        val videos = if (unmatched) index?.unmatched.orEmpty() else group?.videos.orEmpty()
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            if (unmatched) item {
+                Text(
+                    "Titles that don't clearly name one trick. Use “Change trick…” to file a video under one.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+            items(videos, key = { it.video.id }) { vc ->
+                VideoRow(
+                    vc.video,
+                    showTricksState = false,
+                    subtitle = vc.channelTitle,
+                    onOpen = { onOpen(vc.video.id) },
+                    onFavorite = { scope.launch { repo.toggleFavorite(vc.video.id) } },
+                    onSetInTricks = { inTricks -> scope.launch { repo.setInTricks(vc.video.id, inTricks) } },
+                    onChangeTrick = { changing = vc },
+                )
+            }
+        }
+    }
+
+    val idx = index
+    if (renaming && group != null && idx != null) {
+        TrickNameDialog(
+            title = "Rename or merge “${group.name}”",
+            hint = "Pick an existing trick to merge into it.",
+            initial = group.name,
+            suggestions = idx.groups.filter { it.key != group.key && it.style == group.style }.map { it.name },
+            onDismiss = { renaming = false },
+            onSave = { name ->
+                renaming = false
+                scope.launch {
+                    val oldKey = group.key
+                    val merging = idx.groups.any { it.key == TrickNamer.Trick(group.style, name).key && it.key != oldKey }
+                    val undo = repo.renameTrick(group, name)
+                    key = TrickNamer.Trick(group.style, name).key
+                    val msg = if (merging) "Merged into ${name.trim()}" else "Renamed"
+                    if (snack.showSnackbar(msg, actionLabel = "Undo", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                        undo()
+                        key = oldKey
+                    }
+                }
+            },
+        )
+    }
+    changing?.let { vc ->
+        ChangeTrickDialog(repo, vc, idx, onDone = { changing = null })
+    }
+}
+
+/** "Change trick…" for one video: pick or type a trick, or say it isn't one. */
+@Composable
+fun ChangeTrickDialog(repo: Repository, vc: VideoWithChannel, index: TrickIndex?, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val style = TrickNamer.styleOf(vc.video.title)
+    TrickNameDialog(
+        title = "Trick for this video",
+        hint = vc.video.title,
+        initial = index?.trickOf(vc.video.id)?.name.orEmpty(),
+        suggestions = index?.groups?.filter { it.style == style }?.map { it.name }.orEmpty(),
+        onDismiss = onDone,
+        onSave = { name -> onDone(); scope.launch { repo.setVideoTrick(vc.video.id, name) } },
+        extraActions = {
+            TextButton(onClick = { onDone(); scope.launch { repo.setVideoTrick(vc.video.id, "") } }) { Text("Not one trick") }
+            if (vc.video.userTrick != null) {
+                TextButton(onClick = { onDone(); scope.launch { repo.setVideoTrick(vc.video.id, null) } }) { Text("Automatic") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun TrickNameDialog(
+    title: String,
+    hint: String,
+    initial: String,
+    suggestions: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+    extraActions: @Composable RowScope.() -> Unit = {},
+) {
+    var text by remember { mutableStateOf(initial) }
+    val matches = remember(text, suggestions) {
+        val q = text.trim()
+        if (q.length < 2) emptyList()
+        else suggestions.filter { it.contains(q, ignoreCase = true) && !it.equals(q, ignoreCase = true) }.distinct().take(5)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(text, { text = it }, singleLine = true, label = { Text("Trick") })
+                matches.forEach { m ->
+                    Text(m, modifier = Modifier.fillMaxWidth().clickable { text = m }.padding(vertical = 10.dp, horizontal = 4.dp))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, content = extraActions)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(text) }, enabled = text.isNotBlank()) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

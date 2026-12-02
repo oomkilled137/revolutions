@@ -42,6 +42,8 @@ data class VideoEntity(
     /** Where to pick up next time; null means start from the beginning. */
     val resumeSec: Float? = null,
     val lastPlayedAt: Long? = null,
+    /** The user's trick for this video: null = automatic from the title, "" = not one trick. */
+    val userTrick: String? = null,
 ) {
     val isVertical get() = aspect?.let { it < 1f } == true
     val inTricks get() = (userKind ?: kind) == Classifier.TUTORIAL
@@ -83,6 +85,16 @@ data class SegmentEntity(
     /** [com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlaybackRate] name. */
     val lastRate: String? = null,
 )
+
+/**
+ * A trick renamed or merged by the user: every video whose trick key is [key] is shown under
+ * [name] instead. Kept by key so videos imported later follow the same fix.
+ */
+@Entity(tableName = "trick_aliases")
+data class TrickAlias(@PrimaryKey val key: String, val name: String)
+
+/** A video with its channel's name, for grouping by trick. */
+data class VideoWithChannel(@Embedded val video: VideoEntity, val channelTitle: String)
 
 /** A saved loop for the recent list. [at] is when it was last used (or saved). */
 data class RecentLoopRow(
@@ -168,6 +180,18 @@ interface YoyoDao {
     fun segments(videoId: String): Flow<List<SegmentEntity>>
     @Insert suspend fun insertSegments(s: List<SegmentEntity>)
     @Insert suspend fun insertSegment(s: SegmentEntity): Long
+    @Query(
+        """SELECT v.*, c.title AS channelTitle FROM videos v JOIN channels c ON c.id = v.channelId
+           WHERE COALESCE(v.userKind, v.kind) = 'tutorial' ORDER BY v.publishedAt DESC"""
+    )
+    fun tricksWithChannel(): Flow<List<VideoWithChannel>>
+    @Query("SELECT * FROM trick_aliases") fun trickAliases(): Flow<List<TrickAlias>>
+    @Upsert suspend fun upsertAliases(a: List<TrickAlias>)
+    @Query("SELECT * FROM trick_aliases WHERE `key` IN (:keys)") suspend fun aliases(keys: List<String>): List<TrickAlias>
+    @Query("DELETE FROM trick_aliases WHERE `key` IN (:keys)") suspend fun deleteAliases(keys: List<String>)
+    @Query("UPDATE videos SET userTrick = :name WHERE id = :id") suspend fun setUserTrick(id: String, name: String?)
+    @Query("UPDATE videos SET userTrick = :name WHERE id IN (:ids) AND userTrick IS NOT NULL AND userTrick != ''")
+    suspend fun renameUserTricks(ids: List<String>, name: String)
     @Query("SELECT * FROM segments WHERE id = :id") suspend fun segment(id: Long): SegmentEntity?
     @Query("UPDATE segments SET lastUsedAt = :at, lastRate = :rate WHERE id = :id")
     suspend fun markLoopUsed(id: Long, at: Long, rate: String)
@@ -192,11 +216,12 @@ interface YoyoDao {
 }
 
 @Database(
-    entities = [ChannelEntity::class, VideoEntity::class, SegmentEntity::class],
-    version = 5,
+    entities = [ChannelEntity::class, VideoEntity::class, SegmentEntity::class, TrickAlias::class],
+    version = 6,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
+        AutoMigration(from = 5, to = 6),
     ],
 )
 abstract class YoyoDb : RoomDatabase() {

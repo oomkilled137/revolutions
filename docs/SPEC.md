@@ -32,12 +32,12 @@ As of 2026-12-02 the app builds, installs and plays on a Galaxy S26. "Built" mea
 | F9 | Fullscreen practice mode in landscape and portrait. Vertically recorded videos (Shorts and other portrait uploads) open in full-screen portrait by default; shape comes from `videos.list` `player` embed size (fetched during import at no extra quota, or 1 unit the first time an older video is opened). The video gets as much of the screen as its shape allows and compact controls take the leftover strip, never covering it. Outside fullscreen the app is portrait-only | Should | Built |
 | F10 | Built-in channel list in code that grows with app updates. Nothing is imported until the user ticks a channel on the Sources screen; unticking deletes the channel with its videos, favorites and saved loops, after a confirmation showing the counts | Should | Built |
 | F11 | Keep the library fresh: refresh on app start and pull-to-refresh. A daily background job is deferred | Could | Partly built (no background job) |
-| F17 | Keep non-tutorial videos out of the Tricks view without deleting them. Long livestreams are detected with `videos.list` (1 unit per 50 videos); vlogs, business updates, sales, contests, reviews and similar by title rules in `data/Classifier.kt`. Shorts are kept. The user can move any video in or out of Tricks, and that choice survives re-syncs | Should | Built |
+| F17 | Keep non-tutorial videos out of the Tricks view without deleting them. Long livestreams are detected with `videos.list` (1 unit per 50 videos); vlogs, business updates, sales, contests and contest results (a placing such as "13th"), reviews and similar by title rules in `data/Classifier.kt`. Shorts are kept. The user can move any video in or out of Tricks, and that choice survives re-syncs | Should | Built |
 | F12 | Tag loops with trick-database element IDs | Could | Not started |
 | F13 | Mirror view for left-handed players (#6) | Could | Not started |
 | F14 | Rep counter and optional pause between reps | Could | Not started |
-| F15 | Group videos that teach the same trick across channels, matched by title, with manual fixes kept locally (#3) | Should | Not started |
-| F16 | Source view (channel, then its videos) and trick view (trick, then every video for it), switchable (#4) | Should | Partly built (channel view and an all-channel Tricks view; no per-trick grouping yet) |
+| F15 | Group videos that teach the same trick across channels, matched by title, with manual fixes kept locally (#3). `data/TrickNamer.kt` takes the last part of a teaching title that is left after removing branding, series, style and channel words; play style (1A–5A) keeps e.g. 5A and 1A Eli Hops apart. Titles that don't clearly teach one trick stay unmatched. Fixes: "Change trick…" per video (or "Not one trick"), and rename or merge per trick, with undo; merges apply to videos imported later | Should | Built |
+| F16 | Source view (channel, then its videos) and trick view (trick, then every video for it), switchable (#4) | Should | Built: channel chips, and a Videos / By trick toggle on the Tricks view; each trick has a page listing its videos by channel |
 
 **Non-functional**
 
@@ -87,8 +87,9 @@ The repository pulls video lists from the Data API into Room. The player screen 
 | Table | Key fields | Notes |
 | --- | --- | --- |
 | channels | id, title, thumbnailUrl, uploadsPlaylistId, handle, origin, backfillToken, backfillDone, lastSyncedAt | One row per selected channel. `origin` is built-in or user; `handle` links a row to its built-in entry. `backfillToken`/`backfillDone` let a first import resume |
-| videos | id, channelId, title, publishedAt, thumbnailUrl, favorite, kind, userKind, durationSec, wasLive, aspect, resumeSec, lastPlayedAt | Deleted with their channel. `kind` is the automatic tutorial/other tag; `userKind` is the user's override and is never touched by sync. Descriptions are parsed for chapters during sync and never stored; thumbnails use the 320×180 size |
+| videos | id, channelId, title, publishedAt, thumbnailUrl, favorite, kind, userKind, durationSec, wasLive, aspect, resumeSec, lastPlayedAt, userTrick | Deleted with their channel. `kind` is the automatic tutorial/other tag; `userKind` is the user's override and is never touched by sync. Descriptions are parsed for chapters during sync and never stored; thumbnails use the 320×180 size |
 | segments | id, videoId, label, startSec, endSec, source, elementId, createdAt, lastUsedAt, lastRate | `source` is chapter or user; a null `endSec` runs to the end of the video; `elementId` is reserved for the trick database; the time and speed fields (saved loops only) feed the recent list |
+| trick_aliases | key, name | A trick renamed or merged by the user: videos whose automatic trick key is `key` are listed under `name`. Trick groups themselves are computed from titles, not stored |
 | tricks | id, name, aliases | Canonical trick names; aliases help match titles. Later sourced from the trick database |
 | video_tricks | videoId, trickId, source | `source` is auto or manual; manual links survive a re-sync |
 
@@ -96,7 +97,7 @@ The repository pulls video lists from the Data API into Room. The player screen 
 
 **Packages:** `data/` (API client, database, chapter parser, repository) and `ui/` (library and player screens). For now an application-level object hands out the repository instead of a dependency-injection framework.
 
-> Not yet in code: `tricks`, `video_tricks`. The schema is at version 5 (Room auto-migrations from 1); schemas are exported to `app/schemas/`. The database file is still named `yoyo.db`, and `android:allowBackup` is unset (defaults to true, so Android Auto Backup can copy the database to Google Drive).
+> Not yet in code: `tricks`, `video_tricks`. The schema is at version 6 (Room auto-migrations from 1); schemas are exported to `app/schemas/`. The database file is still named `yoyo.db`, and `android:allowBackup` is unset (defaults to true, so Android Auto Backup can copy the database to Google Drive).
 
 ## Key decisions
 
@@ -174,7 +175,7 @@ Exit: pick an element and see its tutorial clips from every channel.
 - [ ] Rep counter and pause between reps (F14)
 - [ ] Export and import loops as JSON for backup
 
-Not yet placed in a phase: trick grouping (F15, #3), source and trick views (F16, #4), Revolution auto mode (#2), tablet mode (#5).
+Built ahead of Phase 3: trick grouping (F15, #3) and source and trick views (F16, #4). Not yet placed in a phase: Revolution auto mode (#2), tablet mode (#5).
 
 ## Risks and open questions
 

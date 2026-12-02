@@ -1,6 +1,7 @@
 package dev.revolutions
 
 import android.app.Application
+import android.net.Uri
 import android.os.Bundle
 import android.webkit.WebView
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +22,7 @@ import dev.revolutions.data.YoyoDb
 import dev.revolutions.ui.LibraryScreen
 import dev.revolutions.ui.PlayerScreen
 import dev.revolutions.ui.SourcesScreen
+import dev.revolutions.ui.TrickScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,7 +60,16 @@ class MainActivity : ComponentActivity() {
                             repo,
                             onOpen = { nav.navigate("player/$it") },
                             onOpenLoop = { video, loop -> nav.navigate("player/$video?loop=$loop") },
+                            onOpenTrick = { key -> nav.navigate("trick/${Uri.encode(key)}") },
                             onSources = { nav.navigate("sources") },
+                        )
+                    }
+                    composable("trick/{key}") { entry ->
+                        TrickScreen(
+                            repo,
+                            entry.arguments!!.getString("key")!!,
+                            onOpen = { nav.navigate("player/$it") },
+                            onBack = { nav.popBackStack() },
                         )
                     }
                     composable("sources") {

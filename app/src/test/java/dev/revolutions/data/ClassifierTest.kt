@@ -53,4 +53,14 @@ class ClassifierTest {
         assertEquals(null, Classifier.parseDuration("garbage"))
         assertEquals(null, Classifier.parseDuration(null))
     }
+
+    @Test fun contestResultsAreOther() {
+        listOf(
+            "YYMCR 2016 1A ADVANCED - 2nd Eliska Chylikova",
+            "BYK 2014 1A Intermediate 13th Lukas Fajmon",
+            "TYC-intermediate-42th-Filip Bodnár",
+            "HRYZ-2012-1A-intermediate-11th-Veronika-Dlesková",
+        ).forEach { assertEquals(it, OTHER, kind(it)) }
+        assertEquals(TUTORIAL, kind("5th Dimension - Yo-Yo Trick Tutorial"))
+    }
 }

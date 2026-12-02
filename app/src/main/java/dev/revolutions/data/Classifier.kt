@@ -15,7 +15,7 @@ object Classifier {
      * Bump whenever the rules change: stored videos are then re-classified on the next
      * launch, offline, from their saved title, duration and livestream flag.
      */
-    const val VERSION = 2
+    const val VERSION = 3
 
     /** Premieres also report live details, so only long broadcasts count as livestreams. */
     private const val LIVESTREAM_MIN_SEC = 15 * 60
@@ -36,9 +36,21 @@ object Classifier {
         RegexOption.IGNORE_CASE,
     )
 
+    /**
+     * Contest results, e.g. "YYMCR 2016 1A ADVANCED - 2nd Eliska Chylikova": a placing such as
+     * 2nd or 13th. They name a division ("advanced") that otherwise looks like a tutorial level.
+     */
+    private val placing = Regex("""\b\d+(st|nd|rd|th)\b""", RegexOption.IGNORE_CASE)
+
+    fun isContestEntry(title: String) = placing.containsMatchIn(title) && !tutorial.containsMatchIn(title.replace(level, ""))
+
+    /** Division names, which contests share with tutorials. */
+    private val level = Regex("""\b(beginners?|intermediate|advanced)\b""", RegexOption.IGNORE_CASE)
+
     fun classify(title: String, durationSec: Int?, wasLive: Boolean): String = when {
         wasLive && (durationSec ?: Int.MAX_VALUE) >= LIVESTREAM_MIN_SEC -> OTHER
         notTutorial.containsMatchIn(title) -> OTHER
+        isContestEntry(title) -> OTHER
         tutorial.containsMatchIn(title) -> TUTORIAL
         else -> OTHER
     }

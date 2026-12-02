@@ -9,6 +9,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -73,6 +75,33 @@ class Repository(
     suspend fun saveSegment(s: SegmentEntity) = dao.insertSegment(s)
     suspend fun deleteSegment(s: SegmentEntity) = dao.deleteSegment(s)
     suspend fun segment(id: Long) = dao.segment(id)
+
+    /** Every video in Tricks, grouped by the trick it teaches. Rebuilt off the main thread. */
+    val trickIndex: Flow<TrickIndex> =
+        combine(dao.tricksWithChannel(), dao.trickAliases()) { v, a -> TrickIndex.build(v, a) }.flowOn(Dispatchers.Default)
+
+    /** Puts one video under [name]; null = back to automatic, "" = not one trick. */
+    suspend fun setVideoTrick(id: String, name: String?) = dao.setUserTrick(id, name?.trim())
+
+    /**
+     * Renames a trick, or merges it into another when [name] matches one. Applies to the
+     * automatic names in the group (and to videos imported later) and to manual assignments.
+     * Returns a function that undoes it.
+     */
+    suspend fun renameTrick(group: TrickGroup, name: String): suspend () -> Unit {
+        val clean = name.trim().ifEmpty { return {} }
+        val autoKeys = group.videos.filter { it.video.userTrick == null }
+            .mapNotNull { TrickNamer.name(it.video.title, it.channelTitle)?.key }.distinct()
+        val previousAliases = dao.aliases(autoKeys)
+        val previousUserTricks = group.videos.mapNotNull { vc -> vc.video.userTrick?.takeIf { it.isNotEmpty() }?.let { vc.video.id to it } }
+        dao.upsertAliases(autoKeys.map { TrickAlias(it, clean) })
+        dao.renameUserTricks(group.videos.map { it.video.id }, clean)
+        return {
+            dao.deleteAliases(autoKeys)
+            dao.upsertAliases(previousAliases)
+            previousUserTricks.forEach { (id, n) -> dao.setUserTrick(id, n) }
+        }
+    }
 
     /** Records that a saved loop was practised, and at what speed, for the recent list. */
     fun markLoopUsed(id: Long, rate: String) {
