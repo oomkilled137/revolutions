@@ -2,6 +2,7 @@ package dev.revolutions.ui
 
 import android.util.Log
 import androidx.compose.runtime.*
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlaybackRate
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
 import dev.revolutions.BuildConfig
@@ -35,6 +36,8 @@ class LoopController {
     var duration by mutableFloatStateOf(0f)
     var playing by mutableStateOf(false)
     var rate by mutableStateOf(PlaybackRate.RATE_1)
+    /** Set when YouTube refuses or fails to play the video. */
+    var error by mutableStateOf<PlayerConstants.PlayerError?>(null)
 
     var step by mutableStateOf(RevolutionStep.Off)
         private set

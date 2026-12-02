@@ -45,6 +45,9 @@ import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.Abs
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFramePlayerOptions
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
 import android.util.Log
+import androidx.compose.ui.text.style.TextAlign
+import androidx.core.net.toUri
+import android.content.Intent
 import android.view.ViewGroup
 import dev.revolutions.BuildConfig
 import dev.revolutions.data.Repository
@@ -146,32 +149,45 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
         )
     }
 
-    when {
-        !shapeKnown -> Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-            player(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+    Box(Modifier.fillMaxSize()) {
+        when {
+            !shapeKnown -> Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                player(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+            }
+            // Both shapes: fullscreen in their own orientation, controls in a bar over the video
+            // that pulls up for loops and sections, or down to hide.
+            else -> SheetPlayer(
+                title = video?.title.orEmpty(),
+                player = { player(it) },
+                aspect = aspect ?: if (vertical) 9f / 16f else 16f / 9f,
+                controls = {
+                    if (vertical) {
+                        resumeNote()
+                        FullscreenControls(ctrl, onSave = { showSave = true }, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        FullscreenControls(ctrl, onSave = { showSave = true }, wide = true, extra = { resumeNote() }, modifier = Modifier.fillMaxWidth())
+                    }
+                },
+                menu = overflowMenu,
+                sections = sections,
+                autoFade = ctrl.step == RevolutionStep.Looping,
+                // Only while YouTube's own controls are hidden; otherwise taps go to them.
+                tapToPause = hideOverlay,
+                playing = ctrl.playing,
+                onTogglePlay = ctrl::togglePlay,
+            )
         }
-        // Both shapes: fullscreen in their own orientation, controls in a bar under the video that
-        // pulls up for loops and sections, or down to hide.
-        else -> SheetPlayer(
-            title = video?.title.orEmpty(),
-            player = { player(it) },
-            aspect = aspect ?: if (vertical) 9f / 16f else 16f / 9f,
-            controls = {
-                if (vertical) {
-                    resumeNote()
-                    FullscreenControls(ctrl, onSave = { showSave = true }, modifier = Modifier.fillMaxWidth())
-                } else {
-                    FullscreenControls(ctrl, onSave = { showSave = true }, wide = true, extra = { resumeNote() }, modifier = Modifier.fillMaxWidth())
-                }
-            },
-            menu = overflowMenu,
-            sections = sections,
-            autoFade = ctrl.step == RevolutionStep.Looping,
-            // Only while YouTube's own controls are hidden; otherwise taps go to them.
-            tapToPause = hideOverlay,
-            playing = ctrl.playing,
-            onTogglePlay = ctrl::togglePlay,
-        )
+        ctrl.error?.let { e ->
+            PlaybackError(
+                e,
+                onOpenInYouTube = {
+                    // The YouTube app handles these links if it's installed; otherwise the browser.
+                    val t = ctrl.time.toInt()
+                    context.startActivity(Intent(Intent.ACTION_VIEW, "https://www.youtube.com/watch?v=$videoId&t=${t}s".toUri()))
+                },
+                onRetry = { ctrl.error = null; ctrl.player?.loadVideo(videoId, ctrl.time) },
+            )
+        }
     }
 
     if (showSave) {
@@ -216,6 +232,10 @@ private fun YouTubePlayer(videoId: String, ctrl: LoopController, hideOverlay: Bo
                 }
                 override fun onCurrentSecond(youTubePlayer: YouTubePlayer, second: Float) = ctrl.onTime(second)
                 override fun onVideoDuration(youTubePlayer: YouTubePlayer, duration: Float) { ctrl.duration = duration }
+                override fun onError(youTubePlayer: YouTubePlayer, error: PlayerConstants.PlayerError) {
+                    Log.w(TAG, "player error $error for $videoId")
+                    ctrl.error = error
+                }
                 override fun onStateChange(youTubePlayer: YouTubePlayer, state: PlayerConstants.PlayerState) {
                     if (BuildConfig.DEBUG) Log.d(TAG, "state $state at %.3f".format(ctrl.time))
                     ctrl.playing = state == PlayerConstants.PlayerState.PLAYING || state == PlayerConstants.PlayerState.BUFFERING
@@ -223,7 +243,7 @@ private fun YouTubePlayer(videoId: String, ctrl: LoopController, hideOverlay: Bo
             }
             // controls(0) hides the classic control bar, but YouTube's mobile embed still shows
             // its own control layer after every seek; YouTubeOverlayHack hides that when enabled.
-            // Our transport controls live below the player.
+            // Our own controls sit in the bar over the video.
             if (hideOverlay && !YouTubeOverlayHack.install(this)) Log.w(TAG, "Overlay hack not supported by this WebView")
             val opts = IFramePlayerOptions.Builder(context).controls(0).rel(0).ivLoadPolicy(3).build()
             initialize(listener, opts)
@@ -236,7 +256,6 @@ private fun YouTubePlayer(videoId: String, ctrl: LoopController, hideOverlay: Bo
     AndroidView({ view }, modifier)
 }
 
-/** Play/pause and a seek bar, replacing YouTube's hidden controls. */
 private const val TAG = "Player"
 
 
@@ -431,6 +450,40 @@ private fun SectionsList(
                     modifier = Modifier.clickable { onLoop(s) },
                 ) { Text(s.label) }
             }
+        }
+    }
+}
+
+/**
+ * Shown over the player when YouTube won't play the video here, most often because the creator
+ * has turned off embedding. The video can still be watched in the YouTube app.
+ */
+@Composable
+private fun PlaybackError(error: PlayerConstants.PlayerError, onOpenInYouTube: () -> Unit, onRetry: () -> Unit) {
+    val (message, canRetry) = when (error) {
+        // YouTube reports private and removed videos this way too, so don't blame the creator.
+        PlayerConstants.PlayerError.VIDEO_NOT_PLAYABLE_IN_EMBEDDED_PLAYER ->
+            "YouTube won't play this video inside other apps. The creator may have turned that off, or the video may be private or removed." to false
+        PlayerConstants.PlayerError.REQUEST_MISSING_HTTP_REFERER ->
+            "YouTube refused to play this video here." to false
+        PlayerConstants.PlayerError.VIDEO_NOT_FOUND ->
+            "This video is private or has been removed." to false
+        else -> "The video couldn't be played." to true
+    }
+    Box(
+        // Covers the controls too: they can't do anything without a playing video.
+        // Solid, so YouTube's own error text underneath doesn't show through.
+        Modifier.fillMaxSize().background(Color.Black).clickable(interactionSource = null, indication = null) {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.widthIn(max = 360.dp).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(message, color = Color.White, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Button(onClick = onOpenInYouTube) { Text("Open in YouTube") }
+            if (canRetry) TextButton(onClick = onRetry) { Text("Try again") }
         }
     }
 }

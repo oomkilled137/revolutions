@@ -185,7 +185,7 @@ The biggest risk is outside our control: YouTube changing its embed rules, as it
 | --- | --- | --- |
 | YouTube changes its embed rules again | Videos stop playing | Pin the library version, watch its releases, and keep all player code in one composable |
 | YouTube flags the overlay hack, or renames the classes it targets | API key or project revoked (sync stops); or the overlay silently returns | Sideloaded personal use only; hack isolated in one file with a toggle; check it after YouTube player redesigns |
-| A creator disables embedding on a video | That video won't play in the app | Catch the player's not-embeddable error and offer "Open in YouTube" |
+| A creator disables embedding on a video | That video won't play in the app | Built: the player's error shows a panel with "Open in YouTube" (at the current time). YouTube reports private and removed videos the same way, so the message names all three. None of 1,000 sampled library videos had embedding off |
 | A built-in handle is renamed or doesn't resolve | That channel is missing from the library | First run skips a handle that fails; fix the list in the next release |
 | The scaffold has never been compiled | The first build breaks | Phase 0 CI catches it on the first push |
 | Name searches eat API quota | Refresh fails for the day | Resolved channel IDs are stored, so each search runs once |
