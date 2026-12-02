@@ -8,9 +8,18 @@ See [docs/SPEC.md](docs/SPEC.md) for the spec, data model and phased plan.
 1. Get a YouTube Data API v3 key (Google Cloud console → enable "YouTube Data API v3" → create an API key).
    Restrict it to Android apps, package `dev.revolutions`, plus your debug SHA-1 (`./gradlew signingReport`).
 2. `cp local.properties.example local.properties` and paste the key in.
-3. Open in Android Studio and let it sync (it'll download Gradle 8.11.1 + deps). Run, or `./gradlew assembleDebug`.
+3. Open in Android Studio and let it sync (it'll download Gradle 9.9.3 + deps; any JDK 17 or newer works, including Studio's bundled JBR). Run, or `./gradlew assembleDebug`.
 
 On first launch the app pulls the seed channels in `data/Repository.kt` (`SEED_CHANNELS`).
+
+## CI
+GitHub Actions (`.github/workflows/android.yml`) builds the debug APK on every push and pull request.
+- **Download the APK:** open the run under the repo's **Actions** tab and grab the `revolutions-debug-apk` artifact at the bottom of the summary page (it's a zip containing `app-debug.apk`). Lint runs too, but doesn't fail the build yet; its report is the `lint-report` artifact.
+- **API key:** CI writes `local.properties` from the `YOUTUBE_API_KEY` repository secret. Without it the APK still builds, but with an empty key, so channel sync won't work. Set it once with:
+  ```sh
+  gh secret set YOUTUBE_API_KEY   # paste the key when prompted
+  ```
+  Caveat: each CI run signs with a freshly generated debug keystore, so the signing SHA-1 changes every run. A key restricted to your local debug SHA-1 will be rejected by CI-built APKs, and a CI APK can't be installed over one with a different signature (uninstall first). For daily use, build locally; treat the CI APK as a build check.
 
 ## How it works
 - **Ingest:** `channels.list` (by @handle / id / search fallback) → uploads playlist → `playlistItems.list`, 50 per page.
