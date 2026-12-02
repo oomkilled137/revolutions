@@ -11,13 +11,21 @@ object Classifier {
     const val TUTORIAL = "tutorial"
     const val OTHER = "other"
 
+    /**
+     * Bump whenever the rules change: stored videos are then re-classified on the next
+     * launch, offline, from their saved title, duration and livestream flag.
+     */
+    const val VERSION = 2
+
     /** Premieres also report live details, so only long broadcasts count as livestreams. */
     private const val LIVESTREAM_MIN_SEC = 15 * 60
 
     private val notTutorial = Regex(
         """\b(vlogs?|live ?streams?|streams?|live|q ?& ?a|podcasts?|updates?|news|sales?|recap|""" +
             """unboxing|giveaways?|announcements?|reveal|reviews?|showdown|contests?|championships?|""" +
-            """nationals|battles?|finals?|interviews?|behind the scenes|haul)\b""",
+            """nationals|battles?|finals?|interviews?|behind the scenes|haul|""" +
+            // Channel-specific series that aren't tutorials: Jacob Gross's weekly MMYY updates.
+            """mmyy)\b""",
         RegexOption.IGNORE_CASE,
     )
 

@@ -1,6 +1,8 @@
 package dev.revolutions.data
 
+import android.content.SharedPreferences
 import android.util.Log
+import androidx.core.content.edit
 import dev.revolutions.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +50,7 @@ class Repository(
     private val dao: YoyoDao,
     private val api: YouTubeApi,
     private val scope: CoroutineScope,
+    private val prefs: SharedPreferences,
 ) {
     private val key = BuildConfig.YOUTUBE_API_KEY
     private val syncLock = Mutex()
@@ -128,6 +131,7 @@ class Repository(
     private fun requireKey() = check(key.isNotBlank()) { "Set YOUTUBE_API_KEY in local.properties" }
 
     private suspend fun runSync() {
+        reclassifyIfRulesChanged()
         if (key.isBlank()) {
             _status.value = SyncStatus(message = "Set YOUTUBE_API_KEY in local.properties")
             return
@@ -273,6 +277,17 @@ class Repository(
         return PageResult(page.nextPageToken, hitKnown, fresh.size)
     }
 
+    /** Re-applies the classifier to stored videos after its rules change. No API calls. */
+    private suspend fun reclassifyIfRulesChanged() {
+        if (prefs.getInt(PREF_CLASSIFIER_VERSION, 1) >= Classifier.VERSION) return
+        val changed = dao.classified().mapNotNull { v ->
+            Classifier.classify(v.title, v.durationSec, v.wasLive).takeIf { it != v.kind }?.let { KindUpdate(v.id, it) }
+        }
+        dao.setKinds(changed)
+        Log.i(TAG, "Classifier v${Classifier.VERSION}: re-tagged ${changed.size} videos")
+        prefs.edit { putInt(PREF_CLASSIFIER_VERSION, Classifier.VERSION) }
+    }
+
     /** Classifies anything left unclassified, e.g. videos stored before classification existed. */
     private suspend fun classifyPending() {
         while (true) {
@@ -298,6 +313,7 @@ class Repository(
 
     private companion object {
         const val TAG = "Repository"
+        const val PREF_CLASSIFIER_VERSION = "classifier_version"
         const val ORIGIN_BUILTIN = "builtin"
         const val ORIGIN_USER = "user"
     }

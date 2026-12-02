@@ -29,6 +29,8 @@ class ClassifierTest {
             "Invictus Yoyo by Thesis - 90 Second Review",
             "Yoyo News Update 11-10-16",
             "[September 27th. 10PM EDT] Yo-Yo Live Stream REWIND TV",
+            "MMYY 11.30.26 Week of wonders, new trick tutorial drops",
+            "MMYY - 2.17.25 - YoYo Tariffs, ATC Challenge has exploded, Protos!",
         ).forEach { assertEquals(it, OTHER, kind(it)) }
     }
 

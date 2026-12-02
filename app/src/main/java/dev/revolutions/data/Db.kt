@@ -43,6 +43,10 @@ data class VideoEntity(
 
 data class VideoTitle(val id: String, val title: String)
 
+/** What the classifier needs to re-run offline. */
+data class StoredClassification(val id: String, val title: String, val durationSec: Int?, val wasLive: Boolean, val kind: String)
+data class KindUpdate(val id: String, val kind: String)
+
 /** A stored channel with its counts, for the Sources screen. */
 data class ChannelSummary(
     @Embedded val channel: ChannelEntity,
@@ -123,6 +127,10 @@ interface YoyoDao {
     @Query("UPDATE videos SET kind = :kind, durationSec = :durationSec, wasLive = :wasLive WHERE id = :id")
     suspend fun setKind(id: String, kind: String, durationSec: Int?, wasLive: Boolean)
     @Query("UPDATE videos SET userKind = :userKind WHERE id = :id") suspend fun setUserKind(id: String, userKind: String?)
+    @Query("SELECT id, title, durationSec, wasLive, kind FROM videos WHERE kind IS NOT NULL")
+    suspend fun classified(): List<StoredClassification>
+    /** Partial update of `kind` only; runs as one transaction. */
+    @Update(entity = VideoEntity::class) suspend fun setKinds(updates: List<KindUpdate>)
 
     @Query("SELECT * FROM segments WHERE videoId = :videoId ORDER BY startSec")
     fun segments(videoId: String): Flow<List<SegmentEntity>>

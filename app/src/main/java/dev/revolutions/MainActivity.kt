@@ -26,7 +26,10 @@ import kotlinx.coroutines.SupervisorJob
 class RevolutionsApp : Application() {
     /** Outlives every screen, so syncing isn't cancelled by navigation. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val repo by lazy { Repository(YoyoDb.create(this).dao(), YouTubeApi.create(this), appScope) }
+    val repo by lazy { Repository(
+            YoyoDb.create(this).dao(), YouTubeApi.create(this), appScope,
+            getSharedPreferences("sync", MODE_PRIVATE),
+        ) }
 
     override fun onCreate() {
         super.onCreate()
