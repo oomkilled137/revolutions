@@ -14,6 +14,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.revolutions.data.BUILT_IN_CHANNELS
 import dev.revolutions.data.BuiltInChannel
+import dev.revolutions.data.STARTER_CHANNEL
+import androidx.compose.foundation.lazy.rememberLazyListState
 import dev.revolutions.data.ChannelItem
 import dev.revolutions.data.ChannelSummary
 import dev.revolutions.data.Repository
@@ -34,6 +36,17 @@ fun SourcesScreen(repo: Repository, onBack: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<ChannelItem>?>(null) }
     var searching by remember { mutableStateOf(false) }
+    val tutorial = LocalTutorial.current
+    val listState = rememberLazyListState()
+    // The tutorial's starter channel may be below the fold; bring its row into view.
+    LaunchedEffect(tutorial?.step) {
+        if (tutorial?.step == TutorialStep.AddChannel) {
+            // Before the built-in rows: the search box, any search results with their header,
+            // and the "Built-in" header.
+            val before = 2 + (results?.let { 1 + it.size } ?: 0)
+            listState.animateScrollToItem(before + BUILT_IN_CHANNELS.indexOf(STARTER_CHANNEL))
+        }
+    }
     /** Handles or channel IDs being added right now, so their rows respond immediately. */
     var adding by remember { mutableStateOf(setOf<String>()) }
 
@@ -61,12 +74,16 @@ fun SourcesScreen(repo: Repository, onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text("Channels") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.tutorialTarget(TutorialStep.GoBack)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                    }
+                },
             )
         },
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = listState) {
             item {
                 if (status.running) {
                     Text(
@@ -117,7 +134,11 @@ fun SourcesScreen(repo: Repository, onBack: () -> Unit) {
                     thumbnail = s?.channel?.thumbnailUrl,
                     added = s != null,
                     busy = b.handle in adding,
-                    onAdd = { run(b.handle) { repo.addBuiltIn(b) } },
+                    onAdd = {
+                        if (b == STARTER_CHANNEL) tutorial?.complete(TutorialStep.AddChannel)
+                        run(b.handle) { repo.addBuiltIn(b) }
+                    },
+                    tutorialStep = if (b == STARTER_CHANNEL) TutorialStep.AddChannel else null,
                 )
             }
             item { Spacer(Modifier.height(24.dp)) }
@@ -136,6 +157,8 @@ private fun ChannelRow(
     added: Boolean,
     busy: Boolean,
     onAdd: () -> Unit,
+    /** The tutorial step that points at this row's Add button, if any. */
+    tutorialStep: TutorialStep? = null,
 ) {
     ListItem(
         leadingContent = { ChannelAvatar(thumbnail, title, 40.dp) },
@@ -144,7 +167,7 @@ private fun ChannelRow(
             when {
                 busy -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                 added -> Text("Added", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else -> FilledTonalButton(onClick = onAdd) { Text("Add") }
+                else -> FilledTonalButton(onClick = onAdd, modifier = tutorialStep?.let { Modifier.tutorialTarget(it) } ?: Modifier) { Text("Add") }
             }
         },
     ) { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }

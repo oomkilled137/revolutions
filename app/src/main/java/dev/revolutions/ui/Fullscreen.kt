@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlaybackRate
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -64,6 +65,10 @@ fun FullscreenControls(
     extra: @Composable () -> Unit = {},
 ) {
     var dragging by remember { mutableStateOf<Float?>(null) }
+    // While setting A and B the tutorial highlights the whole bar, so the seek bar and
+    // play/pause stay usable for finding the spot.
+    @Suppress("NAME_SHADOWING")
+    val modifier = modifier.tutorialTarget(TutorialStep.SetA).tutorialTarget(TutorialStep.SetB)
     val a = ctrl.a; val b = ctrl.b
     val timeText = fmt(dragging ?: ctrl.time) + if (ctrl.looping && a != null && b != null) "  ·  loop ${fmt(a)}–${fmt(b)}" else ""
     val slider = @Composable { mod: Modifier ->
@@ -114,7 +119,7 @@ private fun PlayPause(ctrl: LoopController) {
 private fun StepButtons(ctrl: LoopController, onSave: () -> Unit) {
     when (ctrl.step) {
         RevolutionStep.Off -> {
-            Button(onClick = ctrl::start) {
+            Button(onClick = ctrl::start, modifier = Modifier.tutorialTarget(TutorialStep.Revolution)) {
                 Icon(Icons.Default.Loop, null)
                 Spacer(Modifier.width(6.dp))
                 Text("Revolution")
@@ -132,7 +137,11 @@ private fun StepButtons(ctrl: LoopController, onSave: () -> Unit) {
         }
         RevolutionStep.Speed -> {
             LOOP_RATES.forEach { (r, label) ->
-                OutlinedButton(onClick = { ctrl.chooseSpeed(r) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(label) }
+                OutlinedButton(
+                    onClick = { ctrl.chooseSpeed(r) },
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    modifier = if (r == PlaybackRate.RATE_0_5) Modifier.tutorialTarget(TutorialStep.Speed) else Modifier,
+                ) { Text(label) }
             }
             // A and B stay together when the row wraps.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

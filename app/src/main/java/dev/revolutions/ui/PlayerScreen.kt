@@ -122,6 +122,10 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
     // The "Resumed at" note stays until the user moves on: hiding it on a timer shifted the
     // Revolution button up under a finger that was reaching for it.
     LaunchedEffect(ctrl.step) { if (ctrl.step != RevolutionStep.Off) resumedAt = null }
+    // The first-run tutorial follows along with the Revolution flow.
+    val tutorial = LocalTutorial.current
+    LaunchedEffect(Unit) { tutorial?.onPlayerShown() }
+    LaunchedEffect(ctrl.step) { tutorial?.onRevolutionStep(ctrl.step) }
 
     // Practising a saved loop moves it to the front of the recent list, with its speed.
     val savedLoopId = ctrl.savedLoopId

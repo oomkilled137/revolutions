@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.StarBorder
@@ -68,6 +70,12 @@ fun HomeScreen(
         }
     }
 
+    val tutorial = LocalTutorial.current
+    LaunchedEffect(Unit) { tutorial?.onHomeShown() }
+    LaunchedEffect(channels) { channels?.let { tutorial?.startIfNew(hasChannels = it.isNotEmpty()) } }
+    LaunchedEffect(tab) { if (tab == HomeTab.Channels) tutorial?.complete(TutorialStep.ChannelsTab) }
+    var appMenu by remember { mutableStateOf(false) }
+
     // First launch: nothing is imported until channels are chosen, so go straight there once.
     var offeredSources by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(channels) {
@@ -78,12 +86,29 @@ fun HomeScreen(
         topBar = {
             TopAppBar(
                 title = { Text(tab.label) },
+                actions = {
+                    Box {
+                        IconButton(onClick = { appMenu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                        DropdownMenu(appMenu, { appMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Show tutorial") },
+                                leadingIcon = { Icon(Icons.Default.School, null) },
+                                onClick = {
+                                    appMenu = false
+                                    tab = HomeTab.Tricks
+                                    tutorial?.start(hasChannels = channels?.isNotEmpty() == true)
+                                },
+                            )
+                        }
+                    }
+                },
             )
         },
         bottomBar = {
             NavigationBar {
                 HomeTab.entries.forEach { t ->
                     NavigationBarItem(
+                        modifier = if (t == HomeTab.Channels) Modifier.tutorialTarget(TutorialStep.ChannelsTab) else Modifier,
                         selected = tab == t,
                         onClick = { tab = t },
                         icon = { Icon(t.icon, null) },
@@ -186,9 +211,11 @@ private fun TricksTab(
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (showRecent) item(key = "recent") { RecentRow(recent, onOpen, onOpenLoop) }
-                    items(list.orEmpty(), key = { it.id }) { v ->
+                    itemsIndexed(list.orEmpty(), key = { _, v -> v.id }) { i, v ->
                         VideoRow(
                             v,
+                            // The tutorial points at the first video: tap it, and later long-press it.
+                            modifier = if (i == 0) Modifier.tutorialTarget(TutorialStep.OpenVideo).tutorialTarget(TutorialStep.LongPress) else Modifier,
                             showTricksState = false,
                             onOpen = { onOpen(v.id) },
                             onFavorite = { scope.launch { repo.toggleFavorite(v.id) } },
@@ -225,6 +252,10 @@ internal fun SyncStatusLine(status: SyncStatus) {
     }
 }
 
+/**
+ * A video in a list. Tap to watch; long-press for its options (favorite, trick, Tricks).
+ * Favorites show a small star; there are no buttons on the row itself.
+ */
 @Composable
 internal fun VideoRow(
     v: VideoEntity,
@@ -232,6 +263,7 @@ internal fun VideoRow(
     onOpen: () -> Unit,
     onFavorite: () -> Unit,
     onSetInTricks: (Boolean?) -> Unit,
+    modifier: Modifier = Modifier,
     /** A second line: the trick in the library, the channel on a trick's page. */
     subtitle: String? = null,
     /** Colours the second line when it names the video's trick. */
@@ -239,37 +271,49 @@ internal fun VideoRow(
     onChangeTrick: (() -> Unit)? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
+    val tutorial = LocalTutorial.current
     // In a channel view, videos kept out of Tricks are dimmed but still openable.
     val outOfTricks = showTricksState && !v.inTricks
-    MediaRow(
-        thumbnailUrl = v.thumbnailUrl,
-        title = v.title,
-        subtitle = subtitle,
-        accentSubtitle = accentSubtitle,
-        note = if (outOfTricks) "Not in Tricks" else null,
-        dim = outOfTricks,
-        onClick = onOpen,
-    ) {
-        IconButton(onClick = onFavorite) {
-            Icon(if (v.favorite) Icons.Default.Star else Icons.Outlined.StarBorder, "Favorite")
+    Box(modifier) {
+        MediaRow(
+            thumbnailUrl = v.thumbnailUrl,
+            title = v.title,
+            subtitle = subtitle,
+            accentSubtitle = accentSubtitle,
+            note = if (outOfTricks) "Not in Tricks" else null,
+            dim = outOfTricks,
+            onClick = onOpen,
+            onLongClick = { menu = true; tutorial?.complete(TutorialStep.LongPress) },
+        ) {
+            if (v.favorite) {
+                Icon(Icons.Default.Star, "Favorite", Modifier.padding(end = 12.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
         }
-        Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
-            DropdownMenu(menu, { menu = false }) {
-                if (onChangeTrick != null && v.inTricks) {
-                    DropdownMenuItem(text = { Text("Change trick…") }, onClick = { menu = false; onChangeTrick() })
-                }
+        DropdownMenu(menu, { menu = false }, offset = DpOffset(Dimens.screen, 0.dp)) {
+            DropdownMenuItem(
+                text = { Text(if (v.favorite) "Remove from favorites" else "Add to favorites") },
+                leadingIcon = { Icon(if (v.favorite) Icons.Outlined.StarBorder else Icons.Default.Star, null) },
+                onClick = { menu = false; onFavorite() },
+            )
+            if (onChangeTrick != null && v.inTricks) {
                 DropdownMenuItem(
-                    text = { Text(if (v.inTricks) "Remove from Tricks" else "Add to Tricks") },
-                    onClick = { menu = false; onSetInTricks(!v.inTricks) },
+                    text = { Text("Change trick…") },
+                    leadingIcon = { Icon(Icons.Default.Edit, null) },
+                    onClick = { menu = false; onChangeTrick() },
                 )
-                if (v.userKind != null) {
-                    val auto = if (v.kind == Classifier.TUTORIAL) "in Tricks" else "out of Tricks"
-                    DropdownMenuItem(
-                        text = { Text("Reset (automatic: $auto)") },
-                        onClick = { menu = false; onSetInTricks(null) },
-                    )
-                }
+            }
+            DropdownMenuItem(
+                text = { Text(if (v.inTricks) "Remove from Tricks" else "Add to Tricks") },
+                leadingIcon = { Icon(if (v.inTricks) Icons.Default.RemoveCircleOutline else Icons.Default.AddCircleOutline, null) },
+                onClick = { menu = false; onSetInTricks(!v.inTricks) },
+            )
+            if (v.userKind != null) {
+                val auto = if (v.kind == Classifier.TUTORIAL) "in Tricks" else "out of Tricks"
+                DropdownMenuItem(
+                    text = { Text("Reset (automatic: $auto)") },
+                    leadingIcon = { Icon(Icons.Default.Restore, null) },
+                    onClick = { menu = false; onSetInTricks(null) },
+                )
             }
         }
     }

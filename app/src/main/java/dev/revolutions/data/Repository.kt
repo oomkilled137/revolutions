@@ -37,6 +37,9 @@ val BUILT_IN_CHANNELS = listOf(
     BuiltInChannel("@yoyorecreation", "Yoyorecreation"),
 )
 
+/** The channel the first-run tutorial adds: the smallest built-in (about 100 videos), mostly tutorials. */
+val STARTER_CHANNEL = BUILT_IN_CHANNELS.first { it.handle == "@Junyilin" }
+
 /** What the background sync is doing, for the library's status line. */
 data class SyncStatus(
     val running: Boolean = false,

@@ -1,7 +1,9 @@
 package dev.revolutions.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -87,10 +89,17 @@ fun MediaRow(
     /** A third, small line (e.g. "Not in Tricks"). */
     note: String? = null,
     dim: Boolean = false,
+    /** Opens the row's options; rows keep their actions behind a long-press to stay uncluttered. */
+    onLongClick: (() -> Unit)? = null,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
+    val haptics = LocalHapticFeedback.current
     Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick)
+        modifier.fillMaxWidth()
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick?.let { { haptics.performHapticFeedback(HapticFeedbackType.LongPress); it() } },
+            )
             .padding(start = Dimens.screen, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

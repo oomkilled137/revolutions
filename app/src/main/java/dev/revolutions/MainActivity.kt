@@ -4,7 +4,12 @@ import android.app.Application
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.WebView
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.navigation.compose.NavHost
@@ -17,7 +22,10 @@ import dev.revolutions.data.YouTubeApi
 import dev.revolutions.data.YoyoDb
 import dev.revolutions.ui.ChannelScreen
 import dev.revolutions.ui.HomeScreen
+import dev.revolutions.ui.LocalTutorial
 import dev.revolutions.ui.RevolutionsTheme
+import dev.revolutions.ui.Tutorial
+import dev.revolutions.ui.TutorialOverlay
 import dev.revolutions.ui.PlayerScreen
 import dev.revolutions.ui.SourcesScreen
 import dev.revolutions.ui.TrickScreen
@@ -47,6 +55,9 @@ class MainActivity : ComponentActivity() {
         val repo = (application as RevolutionsApp).repo
         setContent {
             RevolutionsTheme {
+              val tutorial = remember { Tutorial(getSharedPreferences("tutorial", MODE_PRIVATE)) }
+              CompositionLocalProvider(LocalTutorial provides tutorial) {
+               Box(Modifier.fillMaxSize()) {
                 val nav = rememberNavController()
                 // Debug builds: `adb shell am start -n dev.revolutions/.MainActivity --es open_video <id>`
                 // opens a video directly, for testing the player without tapping through.
@@ -94,6 +105,10 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+                // Above every screen, including the player.
+                TutorialOverlay(tutorial)
+               }
+              }
             }
         }
     }
