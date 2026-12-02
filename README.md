@@ -1,6 +1,4 @@
-<img src="docs/icon.svg" width="96" align="left" alt="Revolutions app icon: a yoyo on its string, circled by an arrow">
-
-# Revolutions
+# <img src="docs/icon.svg" width="48" align="center" alt="Revolutions app icon: a yoyo on its string, circled by an arrow"> Revolutions
 
 Collects yoyo tutorial videos from YouTube channels in one Android app, with A-B looping and slow-motion so you can drill the hard part of a trick.
 
