@@ -349,14 +349,20 @@ private fun SheetPlayer(
             contentAlignment = if (aspect < 1f) Alignment.TopCenter else Alignment.Center,
         ) {
             player(Modifier.aspectRatio(aspect))
-            // A tap on the video shows the centre play/pause button for a moment and brings the
-            // bar back if it's hidden or faded. (A swipe up from the bottom edge is taken by the
+            // A tap on the video toggles the controls: it shows the centre play/pause button for a
+            // moment and brings the bar back if it's hidden or faded; a tap beside the button
+            // while it's showing fades both away. (A swipe up from the bottom edge is taken by the
             // system to reveal its bars.) With YouTube's controls showing, taps go to them instead.
             if (tapToPause || hidden || faded) Box(
                 Modifier.matchParentSize().clickable(interactionSource = null, indication = null) {
-                    if (tapToPause) centerShownAt = System.nanoTime()
-                    wake()
-                    if (hidden) scope.launch { sheet.bottomSheetState.partialExpand() }
+                    if (tapToPause && centerShownAt != null && !expanded) {
+                        centerShownAt = null
+                        faded = true
+                    } else {
+                        if (tapToPause) centerShownAt = System.nanoTime()
+                        wake()
+                        if (hidden) scope.launch { sheet.bottomSheetState.partialExpand() }
+                    }
                 },
             )
             AnimatedVisibility(
