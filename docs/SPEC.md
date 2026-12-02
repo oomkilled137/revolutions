@@ -11,7 +11,7 @@ Revolutions is a personal Android app that collects yoyo tutorials from YouTube 
 - One library that ships with ten built-in channels (@yoyostorerewind, @g2jake, @yotricks, @mrmatio, @offsetyoyo, @noel_vermillion, @Junyilin, @docpop, @slusnynet, @yoyorecreation) and gets more in later releases. Anyone can also add a channel by pasting its link; those stay on their device.
 - Revolution mode: a guided flow that asks for point A, then point B (with ±0.5 s nudges), then a loop speed from 0.25× to 1×. Finished loops can be saved and named.
 - Ready-made sections parsed from chapter timestamps in video descriptions.
-- Later: link loops to elements in the yoyo trick database, so one element can be studied across every channel.
+- Later: link loops to elements in a central yoyo trick database (not built yet, #7), so one element can be studied across every channel.
 
 **Non-goals for v1:** downloading or offline video, Play Store release, accounts or sync between devices, and iOS. It's installed as a sideloaded APK, and everything, including user-added channels, is stored only on that device.
 
@@ -33,7 +33,7 @@ As of 2026-12-02 the app builds, installs and plays on a Galaxy S26. "Built" mea
 | F10 | Built-in channel list in code that grows with app updates. Nothing is imported until the user ticks a channel on the Sources screen; unticking deletes the channel with its videos, favorites and saved loops, after a confirmation showing the counts | Should | Built |
 | F11 | Keep the library fresh: refresh on app start and pull-to-refresh. A daily background job is deferred | Could | Partly built (no background job) |
 | F17 | Keep non-tutorial videos out of the Tricks view without deleting them. Long livestreams are detected with `videos.list` (1 unit per 50 videos); vlogs, business updates, sales, contests and contest results (a placing such as "13th"), reviews and similar by title rules in `data/Classifier.kt`. Shorts are kept. The user can move any video in or out of Tricks, and that choice survives re-syncs | Should | Built |
-| F12 | Tag loops with trick-database element IDs | Could | Not started |
+| F12 | Tag loops with trick-database element IDs | Could | Paused: needs the central trick database (#7) |
 | F13 | Mirror view for left-handed players (#6) | Could | Not started |
 | F14 | Rep counter and optional pause between reps | Could | Not started |
 | F15 | Group videos that teach the same trick across channels, matched by title, with manual fixes kept locally (#3). `data/TrickNamer.kt` takes the last part of a teaching title that is left after removing branding, series, style and channel words; play style (1A–5A) keeps e.g. 5A and 1A Eli Hops apart. Titles that don't clearly teach one trick stay unmatched. Fixes: "Change trick…" per video (or "Not one trick"), and rename or merge per trick, with undo; merges apply to videos imported later | Should | Built |
@@ -161,7 +161,9 @@ Exit: Revolution mode sets up a 3-second loop at 0.5× in a few taps, and it rep
 
 Exit: the library stays current without any manual steps.
 
-**Phase 3: Trick-database link**
+**Phase 3: Trick-database link (paused, #7)**
+
+Paused until a central trick database exists; there is no database or dataset yet. Tracked in #7 (a central trick database with videos tagged to each trick). Until then, tricks are grouped from titles on the device (F15).
 
 - [ ] Choose how Revolutions reads the trick database (see open questions)
 - [ ] Tag loops with element IDs (F12)
@@ -195,5 +197,5 @@ The biggest risk is outside our control: YouTube changing its embed rules, as it
 - [x] Exact @handles for the built-in channels: settled, ten channels (see Overview)
 - [x] Import every upload, or only videos whose titles look like tutorials? Import everything and tag it; the main view shows tutorials only (F17)
 - [ ] Mirror view for left-handed play: planned, needs a feasibility check (#6)
-- [ ] How should Revolutions read the trick database: a bundled JSON export, or a shared API?
+- [ ] How should Revolutions read the trick database: a bundled JSON export, or a shared API? Paused: the database doesn't exist yet (#7)
 - [ ] Tablet layout: planned (#5)
