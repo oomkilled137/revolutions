@@ -19,7 +19,7 @@ GitHub Actions (`.github/workflows/android.yml`) builds the debug APK on every p
   ```sh
   gh secret set YOUTUBE_API_KEY   # paste the key when prompted
   ```
-  Caveat: each CI run signs with a freshly generated debug keystore, so the signing SHA-1 changes every run. A key restricted to your local debug SHA-1 will be rejected by CI-built APKs, and a CI APK can't be installed over one with a different signature (uninstall first). For daily use, build locally; treat the CI APK as a build check.
+  Signing: every build uses the same key, your `~/.android/debug.keystore`, so CI APKs install over local ones and match the API key's SHA-1. Give CI a copy once with `base64 -w0 ~/.android/debug.keystore | gh secret set SIGNING_KEYSTORE_B64`. Without that secret, CI signs with a throwaway key. Back the keystore up: if it's lost, the SHA-1 changes and installed copies can't be updated without uninstalling (which deletes saved loops).
 
 ## How it works
 - **Ingest:** `channels.list` (by @handle / id / search fallback) → uploads playlist → `playlistItems.list`, 50 per page.

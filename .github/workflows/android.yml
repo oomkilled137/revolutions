@@ -49,6 +49,19 @@ jobs:
             echo "::warning::YOUTUBE_API_KEY secret is not set; building with an empty API key."
           fi
 
+      # Sign with the same key as local builds, so CI APKs install over them and match the
+      # API key's SHA-1. Without the secret, the build uses a throwaway debug key.
+      - name: Restore signing key
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$SIGNING_KEYSTORE_B64" ]; then
+            printf '%s' "$SIGNING_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/revolutions.keystore"
+            echo "REVOLUTIONS_KEYSTORE=$RUNNER_TEMP/revolutions.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::SIGNING_KEYSTORE_B64 secret is not set; this APK is signed with a throwaway key."
+          fi
+
       - name: Make gradlew executable
         run: chmod +x gradlew
 

@@ -28,10 +28,30 @@ android {
         buildConfigField("String", "YOUTUBE_API_KEY", "\"${localProps.getProperty("YOUTUBE_API_KEY", "")}\"")
     }
 
+    // One signing key for every build, so APKs from CI and from any machine update each other
+    // and match the SHA-1 the YouTube API key is restricted to. Locally that's the default
+    // debug keystore (~/.android/debug.keystore). CI decodes the same file from a secret and
+    // points REVOLUTIONS_KEYSTORE at it. Never commit the keystore.
+    val sharedKeystore = providers.environmentVariable("REVOLUTIONS_KEYSTORE").orNull
+    signingConfigs {
+        if (sharedKeystore != null) {
+            create("shared") {
+                storeFile = file(sharedKeystore)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+    val signing = signingConfigs.findByName("shared") ?: signingConfigs.getByName("debug")
+
     buildTypes {
+        debug {
+            signingConfig = signing
+        }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug") // personal sideload build
+            signingConfig = signing // personal sideload build
         }
     }
     compileOptions {
