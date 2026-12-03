@@ -44,6 +44,8 @@ data class VideoEntity(
     val lastPlayedAt: Long? = null,
     /** The user's trick for this video: null = automatic from the title, "" = not one trick. */
     val userTrick: String? = null,
+    /** The [Elements.VERSION] its elements were found with; 0 = not looked at yet. */
+    @ColumnInfo(defaultValue = "0") val elementsVersion: Int = 0,
 ) {
     val isVertical get() = aspect?.let { it < 1f } == true
     val inTricks get() = (userKind ?: kind) == Classifier.TUTORIAL
@@ -92,6 +94,22 @@ data class SegmentEntity(
  */
 @Entity(tableName = "trick_aliases")
 data class TrickAlias(@PrimaryKey val key: String, val name: String)
+
+/**
+ * One mention of a known element (#13, [Elements]) in a video: from its title or description
+ * ([sec] null), or a chapter that names it ([sec] its start).
+ */
+@Entity(
+    tableName = "video_elements",
+    indices = [Index("videoId"), Index("element")],
+    foreignKeys = [ForeignKey(VideoEntity::class, ["id"], ["videoId"], onDelete = ForeignKey.CASCADE)],
+)
+data class VideoElement(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val videoId: String,
+    val element: String,
+    val sec: Float? = null,
+)
 
 /** A video with its channel's name, for grouping by trick. */
 data class VideoWithChannel(@Embedded val video: VideoEntity, val channelTitle: String)
@@ -212,17 +230,26 @@ interface YoyoDao {
            ORDER BY v.lastPlayedAt DESC LIMIT :limit"""
     )
     fun continueVideos(limit: Int): Flow<List<ContinueRow>>
+    @Query("SELECT * FROM video_elements") fun videoElements(): Flow<List<VideoElement>>
+    @Query("SELECT * FROM video_elements WHERE videoId = :videoId ORDER BY sec") fun elementsOf(videoId: String): Flow<List<VideoElement>>
+    @Insert suspend fun insertElements(e: List<VideoElement>)
+    @Query("DELETE FROM video_elements WHERE videoId IN (:ids)") suspend fun deleteElements(ids: List<String>)
+    @Query("UPDATE videos SET elementsVersion = :version WHERE id IN (:ids)") suspend fun setElementsVersion(ids: List<String>, version: Int)
+    /** Tutorials whose elements were found with an older list (or never), to look again. */
+    @Query("SELECT id FROM videos WHERE elementsVersion < :version AND COALESCE(userKind, kind) = 'tutorial' LIMIT :limit")
+    suspend fun elementsPending(version: Int, limit: Int): List<String>
+
     @Delete suspend fun deleteSegment(s: SegmentEntity)
     @Update suspend fun updateSegment(s: SegmentEntity)
 }
 
 @Database(
-    entities = [ChannelEntity::class, VideoEntity::class, SegmentEntity::class, TrickAlias::class],
-    version = 6,
+    entities = [ChannelEntity::class, VideoEntity::class, SegmentEntity::class, TrickAlias::class, VideoElement::class],
+    version = 7,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
-        AutoMigration(from = 5, to = 6),
+        AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7),
     ],
 )
 abstract class YoyoDb : RoomDatabase() {

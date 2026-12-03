@@ -23,6 +23,27 @@ class TrickNamerTest {
         ).forEach { (title, expected) -> assertEquals(title, expected, name(title, "SLUSNY yoyos")?.name) }
     }
 
+    @Test fun creditsAndTagsAreNotTheTrick() {
+        assertEquals("Fury Cake", name("Fury Cake Yoyo Trick - Learn How", "YoTricks")?.name)
+        assertEquals("Sinatra", name("The Sinatra YoYo Trick - Paul Kerbel Tutorial", "YoTricks")?.name)
+        assertEquals("Barber's Pole", name("Learn the Barber's Pole 1A Yoyo Trick - Evan Nagao Tutorials", "YoTricks")?.name)
+        assertEquals("Mini Ninja Vanish", name("Mini Ninja Vanish Yoyo Trick - Tyler Severance Bite Sized Tutorials", "YoTricks")?.name)
+        assertEquals("Swipe Double Green Triangle", name("Learn Swipe Double Green Triangle Yoyo Trick - Tyler Severance Bite Sized Tricks.", "YoTricks")?.name)
+        assertEquals("Neverland", name("Neverland YoYo Trick - Tessa Tutorials", "YoTricks")?.name)
+        assertEquals(
+            "Wrist Mount Entry Variation",
+            name("[No.545]🪀Today's Yo-Yo Trick & Tutorial: Wrist Mount Entry Variation #yoyo #yoyotricks #ヨーヨー", "Yo-Yo Store REWIND (English Channel)")?.name,
+        )
+        // Different players' tech combos are different tricks; a named trick keeps its name.
+        assertEquals("Jensen Kimmitt's Tech combo", name("Jensen Kimmitt tutorial - Tech yoyo combo", "mrmatio")?.name)
+        assertEquals("Slack catch", name("Ryota Ogi tutorial - Slack catch yoyo trick", "mrmatio")?.name)
+        assertEquals("Jensen Kimmitt's Tech combo", name("Left handed: Jensen Kimmitt tutorial - Tech yoyo combo", "mrmatio")?.name)
+        assertNull(name("[YoYo Tutorial] Tech Combo", "Junyi Lin"))
+        assertEquals("Ripcord", name("Learn the Ripcord Yoyo Trick - Yoyo String Trick", "YoTricks")?.name)
+        assertEquals("Skin the Gerbil", name("🐹 Learn Skin the Gerbil Yoyo Trick - Combo  #shorts", "YoTricks")?.name)
+        assertEquals("Upside Down Triangle", name("Mike Marshall - Upside Down Triangle Tutorial")?.name)
+    }
+
     @Test fun whoATutorialIsForIsNotTheTrick() {
         assertEquals("Tsunami Bomb", name("Tsunami Bomb - Tutorial for Average Throwers Club")?.name)
         assertEquals("Kamikaze", name("Kamikaze - yoyo lesson by Jake")?.name)

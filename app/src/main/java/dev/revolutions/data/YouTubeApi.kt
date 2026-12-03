@@ -125,9 +125,12 @@ private fun signingCertSha1(context: Context): String? {
     /** Present only for videos that were broadcast live (or premiered). */
     val liveStreamingDetails: kotlinx.serialization.json.JsonObject? = null,
     val player: VideoPlayerInfo? = null,
+    /** Asked for only when looking for elements again (part = "snippet"). */
+    val snippet: VideoSnippet? = null,
 ) {
     val aspect get() = player?.let { p -> if (p.embedWidth != null && (p.embedHeight ?: 0) > 0) p.embedWidth.toFloat() / p.embedHeight!! else null }
 }
+@Serializable data class VideoSnippet(val title: String = "", val description: String = "")
 @Serializable data class VideoPlayerInfo(val embedWidth: Int? = null, val embedHeight: Int? = null)
 @Serializable data class VideoContentDetails(val duration: String? = null)
 

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -242,6 +243,7 @@ class Repository(
             }
 
             classifyPending()
+            findElementsPending()
             _status.value = SyncStatus()
         } catch (e: CancellationException) {
             throw e
@@ -353,6 +355,9 @@ class Repository(
         }
         dao.insertVideos(fresh)
         dao.insertSegments(chapters)
+        // Elements come from the same title and description, so finding them here is free.
+        val descriptions = page.items.associate { it.contentDetails.videoId to it.snippet.description }
+        storeElements(fresh.associate { v -> v.id to Elements.scan(v.title, descriptions[v.id].orEmpty()) })
         classify(fresh.map { VideoTitle(it.id, it.title) })
         return PageResult(page.nextPageToken, hitKnown, fresh.size)
     }
@@ -377,6 +382,37 @@ class Repository(
             classify(batch)
         }
     }
+
+    /** Replaces the stored element mentions of these videos, and marks them as looked at. */
+    private suspend fun storeElements(found: Map<String, List<Elements.Mention>>) {
+        if (found.isEmpty()) return
+        val ids = found.keys.toList()
+        dao.deleteElements(ids)
+        dao.insertElements(found.flatMap { (id, ms) -> ms.map { VideoElement(videoId = id, element = it.element, sec = it.sec) } })
+        dao.setElementsVersion(ids, Elements.VERSION)
+    }
+
+    /**
+     * Finds the elements of tutorials stored before element finding existed, or before the
+     * element list last changed. Descriptions aren't stored, so this fetches them again: one
+     * videos.list call (1 unit) per 50 tutorials.
+     */
+    private suspend fun findElementsPending() {
+        while (true) {
+            val ids = dao.elementsPending(Elements.VERSION, 50)
+            if (ids.isEmpty()) return
+            _status.value = SyncStatus(running = true, message = "Finding elements in tutorials…")
+            val items = api.videos(ids.joinToString(","), part = "snippet", key = key).items.associateBy { it.id }
+            // A video that's gone (private or deleted) still counts as looked at.
+            storeElements(ids.associateWith { id -> items[id]?.snippet?.let { Elements.scan(it.title, it.description) }.orEmpty() })
+        }
+    }
+
+    /** Every element mention, by video; for labels, element pages and the hide filter. */
+    val elementIndex: Flow<ElementIndex> =
+        dao.videoElements().map { rows -> ElementIndex(rows.groupBy { it.videoId }) }.flowOn(Dispatchers.Default)
+
+    fun elementsOf(videoId: String) = dao.elementsOf(videoId)
 
     /** One videos.list call (1 unit) per 50 videos, to spot livestreams. */
     private suspend fun classify(videos: List<VideoTitle>) {

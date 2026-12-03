@@ -1,5 +1,6 @@
 package dev.revolutions.ui
 
+import dev.revolutions.data.Elements
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -19,6 +20,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.revolutions.data.Classifier
 import dev.revolutions.data.RecentItem
@@ -46,6 +48,7 @@ fun HomeScreen(
     onOpen: (String) -> Unit,
     onOpenLoop: (videoId: String, loopId: Long) -> Unit,
     onOpenTrick: (key: String) -> Unit,
+    onOpenElement: (key: String) -> Unit,
     onOpenChannel: (channelId: String) -> Unit,
     onSources: () -> Unit,
     onSettings: () -> Unit,
@@ -116,14 +119,16 @@ fun HomeScreen(
                 list.isEmpty() -> EmptyState("Pick the channels you want to learn from.") {
                     Button(onClick = onSources) { Text("Choose channels") }
                 }
-                tab == HomeTab.Tricks -> TricksTab(repo, refreshing, ::refresh, onOpen, onOpenLoop, onOpenTrick)
+                tab == HomeTab.Tricks -> TricksTab(repo, refreshing, ::refresh, onOpen, onOpenLoop, onOpenTrick, onOpenElement)
                 else -> ChannelsTab(repo, list, refreshing, ::refresh, onOpenChannel, onSources)
             }
         }
     }
 }
 
-/** Tutorials from every channel, as a list of videos or grouped by trick. */
+private enum class TricksView(val label: String) { Videos("Videos"), ByTrick("Tricks"), Elements("Elements") }
+
+/** Tutorials from every channel: as a list of videos, grouped by trick, or by element. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TricksTab(
@@ -133,13 +138,19 @@ private fun TricksTab(
     onOpen: (String) -> Unit,
     onOpenLoop: (String, Long) -> Unit,
     onOpenTrick: (String) -> Unit,
+    onOpenElement: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val index by repo.trickIndex.collectAsState(initial = null)
+    val elements by repo.elementIndex.collectAsState(initial = null)
+    val hidden = LocalSettings.current?.hiddenElements.orEmpty()
     val recent by repo.recent.collectAsState(initial = emptyList())
     val status by repo.status.collectAsState()
     val channels by repo.channels.collectAsState(initial = emptyList())
-    var byTrick by rememberSaveable { mutableStateOf(false) }
+    var view by rememberSaveable { mutableStateOf(TricksView.Videos) }
+    // The tour's Elements step moves on once the view is showing, however it got there.
+    val tour = LocalTutorial.current
+    LaunchedEffect(view, tour?.step) { if (view == TricksView.Elements) tour?.complete(TutorialStep.ElementsView) }
     var onlyFav by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var changingTrick by remember { mutableStateOf<VideoEntity?>(null) }
@@ -150,26 +161,54 @@ private fun TricksTab(
         ChangeTrickDialog(repo, VideoWithChannel(v, channelTitle), index, onDone = { changingTrick = null })
     }
 
-    SearchField(query, { query = it }, "Search tricks", Modifier.padding(horizontal = Dimens.screen, vertical = 8.dp))
+    SearchField(query, { query = it }, "Search", Modifier.padding(horizontal = Dimens.screen, vertical = 8.dp))
+    Text(
+        "Filter By:",
+        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.sp),
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = Dimens.screen + 4.dp, bottom = 4.dp),
+    )
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Dimens.screen),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-            SegmentedButton(!byTrick, { byTrick = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Videos") }
-            SegmentedButton(byTrick, { byTrick = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("By trick") }
+            TricksView.entries.forEachIndexed { i, v ->
+                SegmentedButton(
+                    view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, TricksView.entries.size),
+                    modifier = if (v == TricksView.Elements) Modifier.tutorialTarget(TutorialStep.ElementsView) else Modifier,
+                ) { Text(v.label, maxLines = 1) }
+            }
         }
-        FavoritesChip(onlyFav) { onlyFav = !onlyFav }
     }
-    Spacer(Modifier.height(8.dp))
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.screen),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FavoritesChip(onlyFav) { onlyFav = !onlyFav }
+        HideElementsChip(Modifier.tutorialTarget(TutorialStep.HideElements))
+    }
 
     // Only on the plain view, so it doesn't get in the way of a search.
     val showRecent = query.isBlank() && !onlyFav && recent.isNotEmpty()
     val idx = index
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
-        if (byTrick) {
-            val tricks = idx?.filter(query, onlyFav)
+        val els = elements
+        if (view == TricksView.Elements) {
+            val q = query.trim()
+            val summary = if (idx == null || els == null) emptyList()
+                else els.summary(idx).filter { s ->
+                    // Types and untyped elements; a search for "beefhook" finds Hook.
+                    s.element.type == null && (q.isEmpty() || (listOf(s.element) + Elements.descendants(s.element.key)).any { it.name.contains(q, ignoreCase = true) })
+                }
+            if (idx != null && els != null && summary.isEmpty()) EmptyState(
+                if (q.isNotEmpty()) "No element matches \"$query\"."
+                else "No elements found yet. They're picked out of titles and descriptions as channels import.",
+            )
+            else ElementList(summary, hidden, onOpenElement)
+        } else if (view == TricksView.ByTrick) {
+            val tricks = idx?.filter(query, onlyFav)?.filterNot { els?.hides(it, hidden) == true }
             when {
                 tricks != null && tricks.isEmpty() && query.isNotBlank() -> EmptyState("No trick matches \"$query\".")
                 tricks != null && tricks.isEmpty() && onlyFav -> EmptyState("No favorites yet. Tap a video's star to add one.")
@@ -187,13 +226,14 @@ private fun TricksTab(
                 }
             }
         } else {
-            val list = videos
+            val list = videos?.filterNot { els?.hides(it.id, hidden) == true }
             if (list != null && list.isEmpty()) {
                 EmptyState(
                     when {
                         status.running -> "Importing videos. They'll appear here as they arrive."
                         query.isNotBlank() -> "Nothing matches \"$query\"."
                         onlyFav -> "No favorites yet. Tap a video's star to add one."
+                        hidden.isNotEmpty() && videos?.isNotEmpty() == true -> "Every video here includes a hidden element."
                         else -> "No tricks yet. Pull down to check for new videos."
                     },
                 )

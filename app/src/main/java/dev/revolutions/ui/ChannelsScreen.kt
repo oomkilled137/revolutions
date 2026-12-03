@@ -1,5 +1,7 @@
 package dev.revolutions.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -169,7 +171,10 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
     var onlyTutorials by rememberSaveable { mutableStateOf(false) }
     var changing by remember { mutableStateOf<VideoEntity?>(null) }
     val videos by remember(query, onlyFav) { repo.videos(channelId, query, onlyFav) }.collectAsState(initial = null)
+    val elements by repo.elementIndex.collectAsState(initial = null)
+    val hidden = LocalSettings.current?.hiddenElements.orEmpty()
     val shown = videos?.let { list -> if (onlyTutorials) list.filter { it.inTricks } else list }
+        ?.filterNot { elements?.hides(it.id, hidden) == true }
     val title = channel?.title.orEmpty()
 
     changing?.let { v -> ChangeTrickDialog(repo, VideoWithChannel(v, title), index, onDone = { changing = null }) }
@@ -192,9 +197,13 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             SearchField(query, { query = it }, "Search $title", Modifier.padding(horizontal = Dimens.screen, vertical = 8.dp))
-            Row(Modifier.padding(horizontal = Dimens.screen), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.screen),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 FavoritesChip(onlyFav) { onlyFav = !onlyFav }
                 FilterChip(onlyTutorials, { onlyTutorials = !onlyTutorials }, label = { Text("Tutorials only") })
+                HideElementsChip()
             }
             Spacer(Modifier.height(8.dp))
             if (shown != null && shown.isEmpty()) {
@@ -203,6 +212,7 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
                         query.isNotBlank() -> "Nothing matches \"$query\"."
                         onlyFav -> "No favorites from this channel yet."
                         onlyTutorials -> "No tutorials from this channel yet."
+                        hidden.isNotEmpty() && videos?.isNotEmpty() == true -> "Every video here includes a hidden element."
                         else -> "No videos from this channel yet."
                     },
                 )

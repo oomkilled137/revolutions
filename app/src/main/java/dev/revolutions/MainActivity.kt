@@ -34,6 +34,8 @@ import dev.revolutions.ui.TutorialOverlay
 import dev.revolutions.ui.PlayerScreen
 import dev.revolutions.ui.SourcesScreen
 import dev.revolutions.ui.TrickScreen
+import dev.revolutions.ui.ElementPage
+import dev.revolutions.ui.ElementScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -78,6 +80,7 @@ class MainActivity : ComponentActivity() {
                             onOpen = { nav.navigate("player/$it") },
                             onOpenLoop = { video, loop -> nav.navigate("player/$video?loop=$loop") },
                             onOpenTrick = { key -> nav.navigate("trick/${Uri.encode(key)}") },
+                            onOpenElement = { key -> nav.navigate("element/$key") },
                             onOpenChannel = { id -> nav.navigate("channel/$id") },
                             onSources = { nav.navigate("sources") },
                             onSettings = { nav.navigate("settings") },
@@ -105,6 +108,18 @@ class MainActivity : ComponentActivity() {
                         TrickScreen(
                             repo,
                             entry.arguments!!.getString("key")!!,
+                            onOpen = { nav.navigate("player/$it") },
+                            onOpenElement = { key -> nav.navigate("element/$key") },
+                            onBack = { nav.popBackStack() },
+                        )
+                    }
+                    composable("element/{key}?page={page}") { entry ->
+                        ElementScreen(
+                            repo,
+                            entry.arguments!!.getString("key")!!,
+                            ElementPage.entries.firstOrNull { it.name == entry.arguments?.getString("page") } ?: ElementPage.Default,
+                            onOpenElement = { key, page -> nav.navigate("element/$key?page=${page.name}") },
+                            onOpenTrick = { key -> nav.navigate("trick/${Uri.encode(key)}") },
                             onOpen = { nav.navigate("player/$it") },
                             onBack = { nav.popBackStack() },
                         )
