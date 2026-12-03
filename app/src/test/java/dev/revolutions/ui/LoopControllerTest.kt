@@ -63,12 +63,21 @@ class LoopControllerTest {
         assertEquals(Speed.X0_5, ask.speed)
     }
 
-    @Test fun closingThePickerKeepsTheSpeedStep() {
+    @Test fun closingThePickerInTheSpeedStepCancelsRevolution() {
         val c = LoopController().apply { duration = 60f; time = 10f; start(); setA(); time = 12f; setB() }
-        c.closeSpeedPicker()
         assertEquals(RevolutionStep.Speed, c.step)
+        c.closeSpeedPicker()
+        assertFalse(c.pickingSpeed)
+        assertEquals(RevolutionStep.Off, c.step)
+        assertEquals(Speed.X1, c.speed)
+    }
+
+    @Test fun closingThePickerWhileLoopingKeepsLooping() {
+        val c = looping(Speed.X0_5)
         c.openSpeedPicker()
-        assertTrue(c.pickingSpeed)
+        c.closeSpeedPicker()
+        assertEquals(RevolutionStep.Looping, c.step)
+        assertEquals(Speed.X0_5, c.speed)
     }
 
     @Test fun pickerWhileLoopingChangesSpeedOnly() {

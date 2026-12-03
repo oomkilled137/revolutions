@@ -59,7 +59,7 @@ enum class TutorialStep(
     SetB("Let it play to the end of the element, then tap Set B."),
     Speed("The video waits while you pick a speed. 0.5× is a good start. A default speed can be set up in Settings, so it doesn't ask."),
     Looping(
-        "It loops until you tap Stop. Save keeps the loop for next time, and A and B nudge its ends.",
+        "It loops until you tap Stop. Save, by the seek bar, keeps the loop for next time, and A and B nudge its ends.",
         button = "Next",
     ),
     // Optional extras: pointed at, with Next; nothing to do.
@@ -178,7 +178,8 @@ class Tutorial(private val prefs: SharedPreferences) {
         RevolutionStep.Speed -> complete(TutorialStep.SetB)
         // With a default speed set, B goes straight to looping and there's no speed step.
         RevolutionStep.Looping -> if (step == TutorialStep.SetB || step == TutorialStep.Speed) step = TutorialStep.Looping else Unit
-        RevolutionStep.Off -> Unit
+        // Cancelled part way (Cancel, or closing the speed picker): start the flow again.
+        RevolutionStep.Off -> if (step in listOf(TutorialStep.SetA, TutorialStep.SetB, TutorialStep.Speed)) step = TutorialStep.Revolution else Unit
     }
 
     private companion object {

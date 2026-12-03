@@ -145,7 +145,14 @@ class LoopController {
     }
 
     fun openSpeedPicker() { pickingSpeed = true }
-    fun closeSpeedPicker() { pickingSpeed = false }
+    /**
+     * Closing the picker without a choice. In the guided flow's speed step there'd be nothing
+     * left to do but find the speed button, so it cancels Revolution instead.
+     */
+    fun closeSpeedPicker() {
+        pickingSpeed = false
+        if (step == RevolutionStep.Speed) stop()
+    }
 
     /** A speed from the picker: in the guided flow's speed step it starts the loop. */
     fun pickSpeed(s: Speed) {
