@@ -1,5 +1,6 @@
 package dev.revolutions.ui
 
+import androidx.activity.compose.BackHandler
 import android.content.SharedPreferences
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -182,14 +183,16 @@ class Tutorial(private val prefs: SharedPreferences) {
         RevolutionStep.Off -> if (step in listOf(TutorialStep.SetA, TutorialStep.SetB, TutorialStep.Speed)) step = TutorialStep.Revolution else Unit
     }
 
-    private companion object {
-        const val KEY_SEEN = "seen"
-        const val KEY_VERSION = "seen_version"
+    companion object {
+        /** Steps that ask the user to go back; Back is ignored during every other step. */
+        val backSteps = setOf(TutorialStep.GoBack, TutorialStep.Leave)
+        private const val KEY_SEEN = "seen"
+        private const val KEY_VERSION = "seen_version"
         /**
          * Raise this when the tour gains something everyone should see: people who finished an
          * older one get it again, from [TutorialStep.WhatsNew]. 2: the reworked player.
          */
-        const val VERSION = 2
+        private const val VERSION = 2
     }
 }
 
@@ -208,6 +211,10 @@ fun Modifier.tutorialTarget(step: TutorialStep): Modifier = composed {
 @Composable
 fun TutorialOverlay(t: Tutorial) {
     val step = t.step ?: return
+    // Back (the button or the swipe) would leave the screen a step is about; only the steps
+    // that ask you to go back let it through. Skip tutorial is the way out. Composed after the
+    // screens, so this comes before their own back handling.
+    BackHandler(enabled = step !in Tutorial.backSteps) {}
     var origin by remember { mutableStateOf(Offset.Zero) }
     val density = LocalDensity.current
     val pad = with(density) { 6.dp.toPx() }
@@ -267,7 +274,7 @@ fun TutorialOverlay(t: Tutorial) {
 
 @Composable
 private fun TutorialCard(t: Tutorial, step: TutorialStep, text: String, modifier: Modifier) {
-    ElevatedCard(modifier.blockTouches()) {
+    ElevatedCard(modifier.holdTouches()) {
         Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
             Text(
                 "${t.steps.indexOf(step) + 1} of ${t.steps.size}",
@@ -293,6 +300,19 @@ private fun Blocker(x: Float, y: Float, width: Float, height: Float) {
             .size(with(density) { width.toDp() }, with(density) { height.toDp() })
             .blockTouches(),
     )
+}
+
+/**
+ * Keeps touches on the card from reaching the screen underneath, without consuming them: the
+ * card's own buttons need them. (Consuming a finger's small moves while it's down makes a
+ * button treat the press as cancelled, so it ripples but never clicks.)
+ */
+private fun Modifier.holdTouches() = pointerInput(Unit) {
+    awaitEachGesture {
+        while (true) {
+            if (awaitPointerEvent().changes.none { it.pressed }) break
+        }
+    }
 }
 
 /** Swallows every touch, so nothing underneath reacts. */
