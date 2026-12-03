@@ -32,6 +32,15 @@ class Settings(private val prefs: SharedPreferences) {
     var frameStep by mutableIntStateOf(prefs.getInt(KEY_FRAME_STEP, DEFAULT_FRAME_STEP))
         private set
 
+    /** Elements (#13) whose tricks and videos the lists leave out; see HideElementsChip. */
+    var hiddenElements by mutableStateOf(prefs.getStringSet(KEY_HIDDEN_ELEMENTS, null).orEmpty().toSet())
+        private set
+
+    fun updateHiddenElements(keys: Set<String>) {
+        hiddenElements = keys
+        prefs.edit { putStringSet(KEY_HIDDEN_ELEMENTS, keys) }
+    }
+
     fun updateTheme(mode: ThemeMode) {
         theme = mode
         prefs.edit { putString(KEY_THEME, mode.name) }
@@ -51,6 +60,7 @@ class Settings(private val prefs: SharedPreferences) {
         const val KEY_THEME = "theme"
         const val KEY_RATE = "default_loop_rate"
         const val KEY_FRAME_STEP = "frame_step"
+        const val KEY_HIDDEN_ELEMENTS = "hidden_elements"
     }
 }
 

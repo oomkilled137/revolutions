@@ -1,5 +1,8 @@
 package dev.revolutions.ui
 
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -202,6 +205,7 @@ fun PlayerScreen(
     // The trick this video teaches, for its other videos under the loops.
     val trickIndex by repo.trickIndex.collectAsState(initial = null)
     val trick = trickIndex?.trickOf(videoId)
+    val elementIndex by repo.elementIndex.collectAsState(initial = null)
     val sections = @Composable { mod: Modifier, afterPick: () -> Unit ->
         Column(mod) {
             SectionsList(
@@ -209,6 +213,8 @@ fun PlayerScreen(
                 onLoop = { ctrl.loopSection(it); afterPick() },
                 onDelete = { s -> scope.launch { repo.deleteSegment(s) } },
             )
+            // A chapter's element jumps there, ready to loop with Revolution.
+            PlayerElements(elementIndex, videoId, onSeek = { ctrl.seek(it); afterPick() })
             if (trick != null) TrickVideos(trick, videoId, onOpen = onOpenVideo)
         }
     }
@@ -480,6 +486,14 @@ private fun SheetPlayer(
     val expanded = sheet.bottomSheetState.targetValue == SheetValue.Expanded
     val hidden = sheet.bottomSheetState.targetValue == SheetValue.Hidden
     BackHandler(enabled = expanded) { scope.launch { sheet.bottomSheetState.partialExpand() } }
+    // Pulled up, the sheet is an ordinary screen of lists: the phone's navigation buttons come
+    // back with it, and go again when it's pulled down (the player is otherwise fullscreen).
+    val activity = LocalActivity.current
+    LaunchedEffect(expanded) {
+        val window = activity?.window ?: return@LaunchedEffect
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        if (expanded) bars.show(WindowInsetsCompat.Type.navigationBars()) else bars.hide(WindowInsetsCompat.Type.navigationBars())
+    }
     // The collapsed sheet is exactly the controls bar.
     var peekPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -530,7 +544,8 @@ private fun SheetPlayer(
         sheetContentColor = Color.White,
         sheetShadowElevation = 0.dp,
         sheetContent = {
-            Box {
+            // Beside the navigation buttons when they show in landscape (they sit at the side).
+            Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))) {
                 Column(
                     Modifier.alpha(barAlpha).pointerInput(Unit) {
                         // Any touch on the bar counts as activity (without consuming it).
@@ -548,7 +563,8 @@ private fun SheetPlayer(
                         }
                         controls()
                     }
-                    Column(Modifier.fillMaxWidth().height(screenHeight * 0.6f)) {
+                    // Clear of the navigation buttons, which show while the sheet is up.
+                    Column(Modifier.fillMaxWidth().height(screenHeight * 0.6f).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
                         HorizontalDivider()
                         Row(Modifier.padding(start = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -670,7 +686,10 @@ private fun SheetPlayer(
             // the centre ones.
             Box(Modifier.matchParentSize().padding(12.dp)) {
                 // Also while the sheet is pulled up (the centre buttons hide then; back stays).
-                AnimatedVisibility(centerVisible || expanded, enter = fadeIn(), exit = fadeOut(tween(FADE_MS)), modifier = Modifier.align(Alignment.TopStart)) {
+                AnimatedVisibility(
+                    centerVisible || expanded, enter = fadeIn(), exit = fadeOut(tween(FADE_MS)),
+                    modifier = Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
+                ) {
                     FilledIconButton(
                         onClick = onBack,
                         modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape).tutorialTarget(TutorialStep.Leave),
@@ -680,7 +699,7 @@ private fun SheetPlayer(
                 }
                 AnimatedVisibility(
                     centerVisible || controlsVisible, enter = fadeIn(), exit = fadeOut(tween(FADE_MS)),
-                    modifier = Modifier.align(Alignment.TopEnd),
+                    modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         RotationLockButton(rotationLocked, onClick = { onToggleRotationLock(); wake() }, modifier = Modifier.tutorialTarget(TutorialStep.RotationLock))

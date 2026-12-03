@@ -23,7 +23,7 @@ import dev.revolutions.data.TrickNamer
 import dev.revolutions.data.VideoWithChannel
 import kotlinx.coroutines.launch
 
-/** One trick in the "By trick" list. */
+/** One trick in the Tricks view. */
 @Composable
 fun TrickRow(g: TrickGroup, onClick: () -> Unit) {
     val videos = if (g.videos.size == 1) "1 video" else "${g.videos.size} videos"
@@ -57,8 +57,9 @@ fun TrickIndex.filter(query: String, onlyFav: Boolean): List<TrickGroup> {
 /** Every video for one trick, across channels; or the videos not matched to any trick. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, onBack: () -> Unit) {
+fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, onOpenElement: (String) -> Unit, onBack: () -> Unit) {
     val index by repo.trickIndex.collectAsState(initial = null)
+    val elements by repo.elementIndex.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
     // A rename changes the key; follow the trick to its new one.
     var key by rememberSaveable { mutableStateOf(trickKey) }
@@ -85,6 +86,11 @@ fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, on
     }) { pad ->
         val videos = if (unmatched) index?.unmatched.orEmpty() else group?.videos.orEmpty()
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            // The elements its videos name, most named first; each opens the tricks that use it.
+            val els = group?.let { g -> elements?.of(g)?.map { it.first } }.orEmpty()
+            if (els.isNotEmpty()) item(key = "elements") {
+                ElementChips(els, onOpenElement, Modifier.padding(horizontal = Dimens.screen).padding(bottom = 4.dp))
+            }
             if (unmatched) item {
                 Text(
                     "Titles that don't clearly name one trick. Use “Change trick…” to file a video under one.",

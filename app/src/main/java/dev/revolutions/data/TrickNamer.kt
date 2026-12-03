@@ -24,7 +24,7 @@ object TrickNamer {
     private val emoji = Regex("""[\x{1F000}-\x{1FFFF}\x{2600}-\x{27BF}]""")
     private val separators = Regex("""\s+[-–—|:]\s+|:\s+|\s*\|\s*|\s+-\s*|\s*-\s+""")
     private val noise = Regex(
-        """\b(yo-?yo|yoyos?|tutorials?|how to( do)?( the)?|learn( to| the)?|lessons?|tricks?|""" +
+        """\b(today'?s|(left|right)[- ]handed( version)?|no\.\s?\d+|learn how( to)?( do)?( the)?|yo-?yo|yoyos?|tutorials?|how to( do)?( the)?|learn( to| the)?|lessons?|tricks?|""" +
             """beginners?|intermediate|advanced|breakdown|slow[- ]?mo(tion)?|high speed|explained|""" +
             """[1-5]a|offstring|counterweight|g2|g squared|atc|average throwers club|part \d+|pt\.? ?\d+|building|remix|""" +
             """day \d+)\b|#\d+""",
@@ -32,16 +32,45 @@ object TrickNamer {
     )
     /** "Tutorial for Average Throwers Club", "Lesson by Jake": who it's for or by, not the trick. */
     private val audience = Regex("""\b(tutorials?|lessons?|breakdown)\s+(for|by|from|with|feat\.?|ft\.?)\b.*$""", RegexOption.IGNORE_CASE)
+    /** "#yoyo #yoyotricks #ヨーヨー": tags, not the name ("Trick #16" is kept for the noise rule). */
+    private val hashtag = Regex("""#[\p{L}_][\p{L}\p{N}_]*""")
+    /**
+     * A credit: "Paul Kerbel Tutorial", "Evan Nagao Tutorials", "Tyler Severance Bite Sized
+     * Tutorial". One to three capitalised words, then tutorial(s), or "bite sized" tricks.
+     */
+    private val credit = Regex("""^((?:\p{Lu}[\p{L}'.]*)(?: \p{Lu}[\p{L}'.]*){0,2})(?i:(?: bite[- ]sized)? (?:tutorials?|(?<=sized )tricks?))\.?$""")
+    private val creditName = Regex("""^(\p{Lu}[\p{L}'.]*)(?: \p{Lu}[\p{L}'.]*){0,2}$""")
+    private val teachingWords = Regex("""\b(tricks?|yo-?yos?|combo)\b""", RegexOption.IGNORE_CASE)
+    /** Names that only say what kind of trick it is: different players' "tech combo"s aren't one trick. */
+    private val generic = setOf("tech", "combo", "slack", "speed", "basic", "flow", "freestyle", "string", "trick")
     private val leadingArticle = Regex("""^(the|a|an)\b\s*""", RegexOption.IGNORE_CASE)
     private val numberWords = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 
     /** The trick a tutorial title teaches, or null if it doesn't name one clearly. */
     fun name(title: String, channelTitle: String = ""): Trick? {
         if (!teaches.containsMatchIn(title) || Classifier.isContestEntry(title)) return null
-        val name = title.replace(emoji, "").split(separators)
-            .map { clean(it, channelTitle) }
-            .lastOrNull { it.length > 2 && !it.all(Char::isDigit) }
-            ?: return null
+        val parts = title.replace(emoji, "").replace(hashtag, " ").trim().split(separators).map { it.trim() }.filter { it.isNotEmpty() }
+        // Who made it, from "Jensen Kimmitt tutorial - …" or "… - Paul Kerbel Tutorial".
+        val credits = parts.mapIndexedNotNull { i, part ->
+            val m = credit.find(part) ?: return@mapIndexedNotNull null
+            val who = m.groupValues[1]
+            val byline = creditName.matches(who) && channelTitle.split(' ').none { it.equals(who, ignoreCase = true) }
+            // A credit at the end only counts after a part that clearly names a trick, so
+            // "Mike Marshall - Upside Down Triangle Tutorial" keeps its trick.
+            if (byline && parts.size > 1 && (i < parts.lastIndex || parts.take(i).any { teachingWords.containsMatchIn(it) })) i to who else null
+        }
+        val creditAt = credits.map { it.first }.toSet()
+        val names = parts.withIndex().filter { it.index !in creditAt }
+            .map { clean(it.value, channelTitle) }
+            .filter { it.length > 2 && !it.all(Char::isDigit) && normalize(it) !in setOf("and", "or", "with", "to") }
+        if (names.isEmpty()) return null
+        val isGeneric = { n: String -> normalize(n).split(' ').all { it in generic } }
+        // "Learn Skin the Gerbil Yoyo Trick - Combo": the real name is earlier.
+        val name = names.lastOrNull { !isGeneric(it) } ?: run {
+            // "Tech Combo" alone could be anyone's: only a credited player makes it one trick.
+            val who = credits.firstOrNull()?.second ?: return null
+            "$who's ${names.last()}"
+        }
         return Trick(styleOf(title), name)
     }
 

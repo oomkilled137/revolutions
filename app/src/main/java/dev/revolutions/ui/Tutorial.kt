@@ -77,6 +77,22 @@ enum class TutorialStep(
     MoreVideos("Pull this bar up for your saved loops, and other videos of the same trick from every channel.", button = "Next"),
     Leave("Tap back to return to the list."),
     LongPress("Long-press a video for its options: favorite, change its trick, or move it out of Tricks."),
+    /** Only for people who finished the player tour: what's new, before the element steps. */
+    ElementsIntro(
+        "New: tutorials are labelled with the mounts and elements they teach, like a slack or a GT, grouped into types. Here's how to find them.",
+        button = "Show me",
+    ),
+    ElementsView("Tricks can also be browsed by element. Tap Elements."),
+    OpenElementType(
+        "Tap a type of element, like Triangle, to see what's in it.",
+        waiting = "Scroll down to a type of element, like Triangle (it shows how many elements it has).",
+    ),
+    ElementType(
+        "A type gathers its elements: tap one for its tricks, or this row for every trick with any of them.",
+        button = "Next",
+    ),
+    ElementBack("Tap back to return to the list."),
+    HideElements("Hide elements leaves out tricks that include elements you'd rather not see; a whole type, or just some of it.", button = "Next"),
     ChannelsTab("Tap Channels."),
     Channels(
         "Tap a channel for just its videos, or long-press it to remove it. The last card adds more channels.",
@@ -107,14 +123,21 @@ class Tutorial(private val prefs: SharedPreferences) {
 
     /** Showing what's new to someone who finished an older tour. */
     private var updateTour = false
+    /** The tour version they finished, for an update tour. */
+    private var fromVersion = 0
+
+    private fun range(from: TutorialStep, to: TutorialStep) = TutorialStep.entries.subList(from.ordinal, to.ordinal + 1)
 
     /**
-     * The steps this run of the tour goes through: a first tour skips what's new; an update
-     * tour is what's new and the player, then where Settings is (they know the library).
+     * The steps this run of the tour goes through: a first tour skips the what's-new cards; an
+     * update tour is what's new (the player before version 2, elements before version 3), then
+     * where Settings is (they know the rest of the library).
      */
     val steps: List<TutorialStep>
-        get() = if (updateTour) TutorialStep.entries.subList(TutorialStep.WhatsNew.ordinal, TutorialStep.Leave.ordinal + 1) + TutorialStep.Settings
-        else TutorialStep.entries - TutorialStep.WhatsNew
+        get() = if (updateTour) {
+            (if (fromVersion < 2) range(TutorialStep.WhatsNew, TutorialStep.Leave) else emptyList()) +
+                range(TutorialStep.ElementsIntro, TutorialStep.HideElements) + TutorialStep.Settings
+        } else TutorialStep.entries - TutorialStep.WhatsNew - TutorialStep.ElementsIntro
 
     /**
      * From the start, or from the library part if channels are already there. After an update,
@@ -122,8 +145,9 @@ class Tutorial(private val prefs: SharedPreferences) {
      */
     fun start(hasChannels: Boolean) {
         updateTour = seenVersion in 1 until VERSION && hasChannels
+        fromVersion = seenVersion
         step = when {
-            updateTour -> TutorialStep.WhatsNew
+            updateTour -> steps.first()
             hasChannels -> TutorialStep.OpenVideo
             else -> TutorialStep.Welcome
         }
@@ -164,7 +188,7 @@ class Tutorial(private val prefs: SharedPreferences) {
     /** The library came into view. */
     fun onHomeShown() {
         when (step) {
-            TutorialStep.GoBack, TutorialStep.Leave -> next()
+            TutorialStep.GoBack, TutorialStep.Leave, TutorialStep.ElementBack -> next()
             else -> Unit
         }
     }
@@ -185,26 +209,32 @@ class Tutorial(private val prefs: SharedPreferences) {
 
     companion object {
         /** Steps that ask the user to go back; Back is ignored during every other step. */
-        val backSteps = setOf(TutorialStep.GoBack, TutorialStep.Leave)
+        val backSteps = setOf(TutorialStep.GoBack, TutorialStep.Leave, TutorialStep.ElementBack)
         private const val KEY_SEEN = "seen"
         private const val KEY_VERSION = "seen_version"
         /**
          * Raise this when the tour gains something everyone should see: people who finished an
-         * older one get it again, from [TutorialStep.WhatsNew]. 2: the reworked player.
+         * older one get what's new. 2: the reworked player. 3: elements.
          */
-        private const val VERSION = 2
+        private const val VERSION = 3
     }
 }
 
 val LocalTutorial = staticCompositionLocalOf<Tutorial?> { null }
 
 /** Marks this control as what [step] points at. */
-fun Modifier.tutorialTarget(step: TutorialStep): Modifier = composed {
+fun Modifier.tutorialTarget(step: TutorialStep, whole: Boolean = false): Modifier = composed {
     val t = LocalTutorial.current ?: return@composed this
     // Several controls can mark the same step; the hole goes around all of them.
     val key = remember { Any() }
     DisposableEffect(t, step) { onDispose { t.removeTarget(step, key) } }
-    onGloballyPositioned { t.setTarget(step, key, it.boundsInWindow()) }
+    onGloballyPositioned {
+        val b = it.boundsInWindow()
+        // [whole]: only once it's wholly in view. A list row half scrolled under a header would
+        // get a sliver of a hole, and the blockers around it would stop the list scrolling it in.
+        if (!whole || (b.height >= it.size.height - 1 && b.width >= it.size.width - 1)) t.setTarget(step, key, b)
+        else t.removeTarget(step, key)
+    }
 }
 
 /** Draws the current step over the whole window. Put it above everything else. */
