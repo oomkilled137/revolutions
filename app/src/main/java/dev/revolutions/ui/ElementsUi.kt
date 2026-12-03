@@ -128,7 +128,7 @@ fun ElementList(summary: List<ElementSummary>, hidden: Set<String>, onOpen: (Str
                     note = if (isHidden) "Hidden from the lists" else null,
                     dim = isHidden,
                     onClick = { onOpen(s.element.key) },
-                    modifier = if (s.element.key == firstType) Modifier.tutorialTarget(TutorialStep.OpenElementType) else Modifier,
+                    modifier = if (s.element.key == firstType) Modifier.tutorialTarget(TutorialStep.OpenElementType, whole = true) else Modifier,
                 )
             }
         }

@@ -244,7 +244,7 @@ private fun TricksTab(
                         VideoRow(
                             v,
                             // The tutorial points at the first video: tap it, and later long-press it.
-                            modifier = if (i == 0) Modifier.tutorialTarget(TutorialStep.OpenVideo).tutorialTarget(TutorialStep.LongPress) else Modifier,
+                            modifier = if (i == 0) Modifier.tutorialTarget(TutorialStep.OpenVideo, whole = true).tutorialTarget(TutorialStep.LongPress, whole = true) else Modifier,
                             showTricksState = false,
                             onOpen = { onOpen(v.id) },
                             onFavorite = { scope.launch { repo.toggleFavorite(v.id) } },

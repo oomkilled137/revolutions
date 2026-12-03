@@ -223,12 +223,18 @@ class Tutorial(private val prefs: SharedPreferences) {
 val LocalTutorial = staticCompositionLocalOf<Tutorial?> { null }
 
 /** Marks this control as what [step] points at. */
-fun Modifier.tutorialTarget(step: TutorialStep): Modifier = composed {
+fun Modifier.tutorialTarget(step: TutorialStep, whole: Boolean = false): Modifier = composed {
     val t = LocalTutorial.current ?: return@composed this
     // Several controls can mark the same step; the hole goes around all of them.
     val key = remember { Any() }
     DisposableEffect(t, step) { onDispose { t.removeTarget(step, key) } }
-    onGloballyPositioned { t.setTarget(step, key, it.boundsInWindow()) }
+    onGloballyPositioned {
+        val b = it.boundsInWindow()
+        // [whole]: only once it's wholly in view. A list row half scrolled under a header would
+        // get a sliver of a hole, and the blockers around it would stop the list scrolling it in.
+        if (!whole || (b.height >= it.size.height - 1 && b.width >= it.size.width - 1)) t.setTarget(step, key, b)
+        else t.removeTarget(step, key)
+    }
 }
 
 /** Draws the current step over the whole window. Put it above everything else. */
