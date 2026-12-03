@@ -2,6 +2,8 @@ package dev.revolutions.ui
 
 import androidx.activity.compose.BackHandler
 import android.content.SharedPreferences
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -27,6 +29,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import kotlinx.coroutines.delay
 import dev.revolutions.data.STARTER_CHANNEL
 
 /**
@@ -41,6 +44,8 @@ enum class TutorialStep(
     val button: String? = null,
     /** Shown while the step's control isn't on screen yet. */
     val waiting: String? = null,
+    /** The user has to watch the video to do it: dim the screen only lightly. */
+    val watch: Boolean = false,
 ) {
     Welcome(
         "Welcome to Revolutions. Let's add a first channel: ${STARTER_CHANNEL.name}. It has about 100 videos, so it imports quickly.",
@@ -56,12 +61,13 @@ enum class TutorialStep(
     OpenVideo("Tap a video to watch it.", waiting = "Importing ${STARTER_CHANNEL.name}. The first videos appear in a moment."),
     // The main flow: each step waits for the user to do it.
     Revolution("This is Revolution mode, for drilling the hard element of a trick. Tap Revolution."),
-    SetA("Play or drag to the start of the hard element, then tap Set A."),
-    SetB("Let it play to the end of the element, then tap Set B."),
+    SetA("Play or drag to the start of the hard element, then tap Set A.", watch = true),
+    SetB("Let it play to the end of the element, then tap Set B.", watch = true),
     Speed("The video waits while you pick a speed. 0.5× is a good start. A default speed can be set up in Settings, so it doesn't ask."),
     Looping(
         "It loops until you tap Stop. Save, by the seek bar, keeps the loop for next time, and A and B nudge its ends.",
         button = "Next",
+        watch = true,
     ),
     // Optional extras: pointed at, with Next; nothing to do.
     ChangeSpeed(
@@ -72,7 +78,7 @@ enum class TutorialStep(
         "Tap the video for these controls. When paused, buttons either side of play step back or forward 10 frames; how many is configurable in Settings.",
         button = "Next",
     ),
-    DoubleTap("Double tap the left or right half of the video to skip back or forward 5 seconds.", button = "Next"),
+    DoubleTap("Double tap the left or right half of the video to skip back or forward 5 seconds.", button = "Next", watch = true),
     RotationLock("Turn your phone and the video turns with it. This button locks the screen the way it is.", button = "Next"),
     MoreVideos("Pull this bar up for your saved loops, and other videos of the same trick from every channel.", button = "Next"),
     Leave("Tap back to return to the list."),
@@ -170,7 +176,22 @@ class Tutorial(private val prefs: SharedPreferences) {
 
     /** The user did what [s] asked; moves on if that's the current step. */
     fun complete(s: TutorialStep) {
-        if (step == s) next()
+        if (step == s) acted()
+    }
+
+    /**
+     * True for a moment after the user did what a step asked: the tour has moved on, but the
+     * overlay stays out of the way so they see what their tap did. The overlay clears it.
+     */
+    var resting by mutableStateOf(false)
+        private set
+
+    fun rested() { resting = false }
+
+    /** Moves on after the user did what the step asked, and gets out of the way. */
+    private fun acted(to: TutorialStep? = null) {
+        resting = true
+        if (to != null) step = to else next()
     }
 
     fun next() {
@@ -182,13 +203,14 @@ class Tutorial(private val prefs: SharedPreferences) {
     fun finish() {
         step = null
         updateTour = false
+        resting = false
         prefs.edit { putBoolean(KEY_SEEN, true); putInt(KEY_VERSION, VERSION) }
     }
 
     /** The library came into view. */
     fun onHomeShown() {
         when (step) {
-            TutorialStep.GoBack, TutorialStep.Leave, TutorialStep.ElementBack -> next()
+            TutorialStep.GoBack, TutorialStep.Leave, TutorialStep.ElementBack -> acted()
             else -> Unit
         }
     }
@@ -202,7 +224,7 @@ class Tutorial(private val prefs: SharedPreferences) {
         RevolutionStep.SetB -> complete(TutorialStep.SetA)
         RevolutionStep.Speed -> complete(TutorialStep.SetB)
         // With a default speed set, B goes straight to looping and there's no speed step.
-        RevolutionStep.Looping -> if (step == TutorialStep.SetB || step == TutorialStep.Speed) step = TutorialStep.Looping else Unit
+        RevolutionStep.Looping -> if (step == TutorialStep.SetB || step == TutorialStep.Speed) acted(TutorialStep.Looping) else Unit
         // Cancelled part way (Cancel, or closing the speed picker): start the flow again.
         RevolutionStep.Off -> if (step in listOf(TutorialStep.SetA, TutorialStep.SetB, TutorialStep.Speed)) step = TutorialStep.Revolution else Unit
     }
@@ -245,12 +267,19 @@ fun TutorialOverlay(t: Tutorial) {
     // that ask you to go back let it through. Skip tutorial is the way out. Composed after the
     // screens, so this comes before their own back handling.
     BackHandler(enabled = step !in Tutorial.backSteps) {}
+    // Just after an action: nothing over the screen for a moment, then the next step fades in.
+    if (t.resting) {
+        LaunchedEffect(step) { delay(1500); t.rested() }
+        return
+    }
+    val shown = remember(step) { Animatable(0f) }
+    LaunchedEffect(step) { shown.animateTo(1f, tween(300)) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     val density = LocalDensity.current
     val pad = with(density) { 6.dp.toPx() }
-    val scrim = Color.Black.copy(alpha = 0.65f)
+    val scrim = Color.Black.copy(alpha = if (step.watch) 0.25f else 0.65f)
 
-    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
+    BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }.onGloballyPositioned { origin = it.positionInWindow() }) {
         val h = with(density) { maxHeight.toPx() }
         val w = with(density) { maxWidth.toPx() }
         // A position left over from another layout (e.g. before the screen rotated) can lie

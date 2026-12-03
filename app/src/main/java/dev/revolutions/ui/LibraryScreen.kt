@@ -1,5 +1,6 @@
 package dev.revolutions.ui
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import dev.revolutions.data.Elements
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -153,6 +154,14 @@ private fun TricksTab(
     LaunchedEffect(view, tour?.step) { if (view == TricksView.Elements) tour?.complete(TutorialStep.ElementsView) }
     var onlyFav by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    val videoList = rememberLazyListState()
+    // The tour's video steps point at the first video, so it has to be there: a tour started
+    // from Settings can find the library on Elements, filtered, or scrolled down.
+    LaunchedEffect(tour?.step) {
+        val step = tour?.step
+        if (step == TutorialStep.OpenVideo) { view = TricksView.Videos; onlyFav = false; query = "" }
+        if (step == TutorialStep.OpenVideo || step == TutorialStep.LongPress) videoList.scrollToItem(0)
+    }
     var changingTrick by remember { mutableStateOf<VideoEntity?>(null) }
     val videos by remember(query, onlyFav) { repo.videos(null, query, onlyFav) }.collectAsState(initial = null)
 
@@ -238,7 +247,7 @@ private fun TricksTab(
                     },
                 )
             } else {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), state = videoList) {
                     if (showRecent) item(key = "recent") { RecentRow(recent, onOpen, onOpenLoop) }
                     itemsIndexed(list.orEmpty(), key = { _, v -> v.id }) { i, v ->
                         VideoRow(
@@ -301,6 +310,13 @@ internal fun VideoRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     val tutorial = LocalTutorial.current
+    // The long-press step moves on once the menu closes (picked or dismissed), so the next step
+    // doesn't appear under an open menu that would swallow the next tap.
+    var menuWasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(menu) {
+        if (menu) menuWasOpen = true
+        else if (menuWasOpen) { menuWasOpen = false; tutorial?.complete(TutorialStep.LongPress) }
+    }
     // In a channel view, videos kept out of Tricks are dimmed but still openable.
     val outOfTricks = showTricksState && !v.inTricks
     Box(modifier) {
@@ -312,7 +328,7 @@ internal fun VideoRow(
             note = if (outOfTricks) "Not in Tricks" else null,
             dim = outOfTricks,
             onClick = onOpen,
-            onLongClick = { menu = true; tutorial?.complete(TutorialStep.LongPress) },
+            onLongClick = { menu = true },
         ) {
             if (v.favorite) {
                 Icon(Icons.Default.Star, "Favorite", Modifier.padding(end = 12.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
