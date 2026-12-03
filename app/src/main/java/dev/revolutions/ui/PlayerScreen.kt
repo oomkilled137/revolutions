@@ -2,11 +2,13 @@ package dev.revolutions.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.foundation.gestures.detectTapGestures
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -23,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
@@ -33,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import android.view.OrientationEventListener
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,12 +59,20 @@ import android.view.ViewGroup
 import dev.revolutions.BuildConfig
 import dev.revolutions.data.Repository
 import dev.revolutions.data.SegmentEntity
+import dev.revolutions.data.TrickGroup
 import dev.revolutions.data.VideoEntity
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
+fun PlayerScreen(
+    repo: Repository,
+    videoId: String,
+    loopId: Long?,
+    onBack: () -> Unit,
+    /** Opens another video in place of this one (from the trick's other videos). */
+    onOpenVideo: (String) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val ctrl = remember { LoopController() }
     var video by remember { mutableStateOf<VideoEntity?>(null) }
@@ -88,9 +100,7 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
         val loop = loopId?.let { repo.segment(it) }
         if (loop != null) {
             if (ctrl.step == RevolutionStep.Off) {
-                val rate = PlayerConstants.PlaybackRate.entries.firstOrNull { it.name == loop.lastRate }
-                    ?: PlayerConstants.PlaybackRate.RATE_1
-                ctrl.playSavedLoop(loop, rate)
+                ctrl.playSavedLoop(loop, Speed.fromKey(loop.lastRate) ?: Speed.X1)
             }
         } else video?.resumeSec?.let { r ->
             if (ctrl.time < 1f) { ctrl.seek(r); resumedAt = r }
@@ -101,7 +111,15 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
     }
     // Every video plays fullscreen in the orientation of its shape; Back goes to the list.
     val vertical = aspect?.let { it < 1f } == true
-    FullscreenWindowEffect(shapeKnown, vertical)
+    // The screen's orientation: the video's own at first, then whichever way the phone is turned.
+    var turnedPortrait by remember(videoId) { mutableStateOf<Boolean?>(null) }
+    val portrait = turnedPortrait ?: vertical
+    FullscreenWindowEffect(shapeKnown, portrait)
+    // The lock button beside speed keeps the screen as it is; remembered across videos.
+    var rotationLocked by remember {
+        mutableStateOf(context.getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ROTATION_LOCKED, false))
+    }
+    FollowPhoneRotation(enabled = shapeKnown && !rotationLocked) { turnedPortrait = it }
 
     // One player instance that moves between layouts, so switching doesn't reload the video.
     // The overlay hack must be installed before the player page loads, so toggling it
@@ -124,14 +142,28 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
     LaunchedEffect(ctrl.step) { if (ctrl.step != RevolutionStep.Off) resumedAt = null }
     // The first-run tutorial follows along with the Revolution flow.
     val tutorial = LocalTutorial.current
-    ctrl.defaultRate = LocalSettings.current?.defaultRate
+    val settings = LocalSettings.current
+    ctrl.defaultSpeed = settings?.defaultSpeed
+    ctrl.frameStep = settings?.frameStep ?: DEFAULT_FRAME_STEP
     LaunchedEffect(Unit) { tutorial?.onPlayerShown() }
     LaunchedEffect(ctrl.step) { tutorial?.onRevolutionStep(ctrl.step) }
+    val tourStep = tutorial?.step
+    // Paused for the frame buttons step, so the buttons it points at are there.
+    LaunchedEffect(tourStep) { if (tourStep == TutorialStep.FrameButtons && ctrl.isPlaying) ctrl.togglePlay() }
 
     // Practising a saved loop moves it to the front of the recent list, with its speed.
     val savedLoopId = ctrl.savedLoopId
-    LaunchedEffect(savedLoopId, ctrl.step, ctrl.rate) {
-        if (savedLoopId != null && ctrl.step == RevolutionStep.Looping) repo.markLoopUsed(savedLoopId, ctrl.rate.name)
+    LaunchedEffect(savedLoopId, ctrl.step, ctrl.speed) {
+        if (savedLoopId != null && ctrl.step == RevolutionStep.Looping) repo.markLoopUsed(savedLoopId, ctrl.speed.key)
+    }
+
+    // Frame by frame "playing": one frame forward each second.
+    LaunchedEffect(ctrl.frameMode, ctrl.frameAuto) {
+        if (!ctrl.frameMode || !ctrl.frameAuto) return@LaunchedEffect
+        while (true) {
+            delay(FRAME_AUTO_MS)
+            ctrl.stepFrames(1)
+        }
     }
 
     // Keep the screen on for a whole practice session while a loop runs.
@@ -167,44 +199,73 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
             }
         }
     }
+    // The trick this video teaches, for its other videos under the loops.
+    val trickIndex by repo.trickIndex.collectAsState(initial = null)
+    val trick = trickIndex?.trickOf(videoId)
     val sections = @Composable { mod: Modifier, afterPick: () -> Unit ->
-        SectionsList(
-            segments,
-            onLoop = { ctrl.loopSection(it); afterPick() },
-            onDelete = { s -> scope.launch { repo.deleteSegment(s) } },
-            modifier = mod,
-        )
+        Column(mod) {
+            SectionsList(
+                segments,
+                onLoop = { ctrl.loopSection(it); afterPick() },
+                onDelete = { s -> scope.launch { repo.deleteSegment(s) } },
+            )
+            if (trick != null) TrickVideos(trick, videoId, onOpen = onOpenVideo)
+        }
     }
+
+    // Play/pause and the frame buttons live in the centre of the video, leaving the bar to the
+    // seek bar. Only when YouTube's own controls take taps (no centre buttons) are they in the bar.
+    val playInBar = !hideOverlay
 
     Box(Modifier.fillMaxSize()) {
         when {
             !shapeKnown -> Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 player(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
             }
-            // Both shapes: fullscreen in their own orientation, controls in a bar over the video
-            // that pulls up for loops and sections, or down to hide.
+            // Fullscreen, controls in a bar over the video that pulls up for loops and sections,
+            // or down to hide. The bar is laid out for the screen, not the video's shape.
             else -> SheetPlayer(
                 title = video?.title.orEmpty(),
                 player = { player(it) },
                 aspect = aspect ?: if (vertical) 9f / 16f else 16f / 9f,
                 controls = {
-                    if (vertical) {
+                    if (portrait) {
                         resumeNote()
-                        FullscreenControls(ctrl, onSave = { showSave = true }, modifier = Modifier.fillMaxWidth())
+                        FullscreenControls(ctrl, onSave = { showSave = true }, playInBar = playInBar, modifier = Modifier.fillMaxWidth())
                     } else {
-                        FullscreenControls(ctrl, onSave = { showSave = true }, wide = true, extra = { resumeNote() }, modifier = Modifier.fillMaxWidth())
+                        FullscreenControls(ctrl, onSave = { showSave = true }, wide = true, playInBar = playInBar, extra = { resumeNote() }, modifier = Modifier.fillMaxWidth())
                     }
                 },
                 menu = overflowMenu,
                 sections = sections,
-                // Not while stepping frames: the user is working the controls.
-                autoFade = ctrl.step == RevolutionStep.Looping && !ctrl.frameMode,
+                // Controls hide while playing, like a normal player. Not while paused (the user is
+                // working the controls, e.g. stepping frames), not while setting A, B or the speed
+                // (their buttons must be there at the right moment), and not during the tour.
+                autoFade = ctrl.isPlaying && tourStep == null && !ctrl.pickingSpeed &&
+                    (ctrl.step == RevolutionStep.Off || ctrl.step == RevolutionStep.Looping),
                 // Only while YouTube's own controls are hidden; otherwise taps go to them.
                 tapToPause = hideOverlay,
-                playing = ctrl.playing,
+                playing = ctrl.isPlaying,
                 onTogglePlay = ctrl::togglePlay,
+                frameStep = ctrl.frameStep,
+                speedLabel = ctrl.speed.label,
+                onSpeed = ctrl::openSpeedPicker,
+                rotationLocked = rotationLocked,
+                onToggleRotationLock = {
+                    rotationLocked = !rotationLocked
+                    context.getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_ROTATION_LOCKED, rotationLocked) }
+                },
+                onBack = onBack,
+                stepAction = if (ctrl.step == RevolutionStep.Looping) null else { { RevolutionAction(ctrl) } },
+                playInBar = playInBar,
+                // While setting up a loop the play button stays, to pause and step to the spot.
+                holdCenter = tourStep != null || ctrl.step == RevolutionStep.SetA || ctrl.step == RevolutionStep.SetB ||
+                    ctrl.step == RevolutionStep.Speed,
+                onFrameButton = ctrl::frameButton,
+                onSkip = ctrl::skip,
             )
         }
+        if (ctrl.pickingSpeed) SpeedPicker(ctrl)
         ctrl.error?.let { e ->
             PlaybackError(
                 e,
@@ -239,7 +300,7 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
             if (!valid) return@launch
             val now = System.currentTimeMillis()
             val id = repo.saveSegment(SegmentEntity(videoId = videoId, label = label.ifBlank { "Loop" },
-                startSec = a!!, endSec = b, source = "user", createdAt = now, lastUsedAt = now, lastRate = ctrl.rate.name))
+                startSec = a!!, endSec = b, source = "user", createdAt = now, lastUsedAt = now, lastRate = ctrl.speed.key))
             ctrl.savedLoopId = id
         }
         AlertDialog(
@@ -263,7 +324,7 @@ fun PlayerScreen(repo: Repository, videoId: String, loopId: Long?) {
                         showSave = false
                         if (valid) scope.launch {
                             repo.updateSegment(existing.copy(label = label.ifBlank { existing.label }, startSec = a!!, endSec = b,
-                                lastUsedAt = System.currentTimeMillis(), lastRate = ctrl.rate.name))
+                                lastUsedAt = System.currentTimeMillis(), lastRate = ctrl.speed.key))
                         }
                     }) { Text("Update") }
                 } else {
@@ -324,10 +385,51 @@ private fun YouTubePlayer(videoId: String, ctrl: LoopController, hideOverlay: Bo
 }
 
 private const val TAG = "Player"
+/** While playing, the controls hide this long after the last touch. */
+private const val HIDE_AFTER_MS = 5_000L
+/** How long they take to fade out. */
+private const val FADE_MS = 900
+/** The centre play/pause button. */
+private val PLAY_SIZE = 72.dp
 private const val PLAYER_PREFS = "player"
 private const val KEY_MIRROR = "mirror_video"
+private const val KEY_ROTATION_LOCKED = "rotation_locked"
 private const val KEY_MIRROR_NOTICE_SEEN = "mirror_notice_seen"
 
+
+/**
+ * Calls [onTurned] (true = portrait) when the phone is physically turned the other way, so the
+ * player can follow it. Only changes count: the way the phone is held when the video opens
+ * doesn't override the video's own orientation. Respects the phone's auto-rotate setting.
+ */
+@Composable
+private fun FollowPhoneRotation(enabled: Boolean, onTurned: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val current by rememberUpdatedState(onTurned)
+    DisposableEffect(enabled) {
+        if (!enabled) return@DisposableEffect onDispose {}
+        var held: Boolean? = null
+        val listener = object : OrientationEventListener(context) {
+            override fun onOrientationChanged(degrees: Int) {
+                if (degrees == ORIENTATION_UNKNOWN) return // lying flat
+                // Within 30° of upright or upside down is portrait, of either side is landscape;
+                // in between keeps the last, so a tilt near 45° doesn't flip back and forth.
+                val now = when (degrees) {
+                    in 0..30, in 150..210, in 330..359 -> true
+                    in 60..120, in 240..300 -> false
+                    else -> return
+                }
+                val autoRotate = android.provider.Settings.System.getInt(
+                    context.contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 1,
+                ) == 1
+                if (held != null && now != held && autoRotate) current(now)
+                held = now
+            }
+        }
+        if (listener.canDetectOrientation()) listener.enable()
+        onDispose { listener.disable() }
+    }
+}
 
 /**
  * Fullscreen is the player itself, so Back goes to the list. The controls are a translucent
@@ -345,12 +447,32 @@ private fun SheetPlayer(
     menu: @Composable () -> Unit,
     /** The list of loops; the callback runs after one is picked. */
     sections: @Composable (Modifier, () -> Unit) -> Unit,
-    /** Fade the bar out after a few idle seconds (while looping). */
+    /** Hide the controls after a few idle seconds (while playing). */
     autoFade: Boolean,
     /** A tap on the video shows a centre play/pause button. */
     tapToPause: Boolean,
     playing: Boolean,
     onTogglePlay: () -> Unit,
+    /** How many frames the frame buttons move, for their labels. */
+    frameStep: Int,
+    /** Back (-1) or forward (1) by [frameStep] frames, from the buttons beside the centre one while paused. */
+    onFrameButton: (Int) -> Unit,
+    /** Seconds to skip, from a double tap on either half of the video. */
+    onSkip: (Float) -> Unit,
+    /** The current speed, for the button over the top right of the video that opens the picker. */
+    speedLabel: String,
+    onSpeed: () -> Unit,
+    /** The screen stays as it is when the phone turns; toggled by the button beside speed. */
+    rotationLocked: Boolean,
+    onToggleRotationLock: () -> Unit,
+    /** Back to the list, from the button over the top left (shown with the centre controls). */
+    onBack: () -> Unit,
+    /** Under the centre play button: Revolution, or the step's Set button; null while looping. */
+    stepAction: (@Composable () -> Unit)?,
+    /** Play/pause is in the bar too; if not, the tutorial points at the centre buttons. */
+    playInBar: Boolean,
+    /** Keep the centre buttons up (setting up a loop, or the tutorial pointing at them). */
+    holdCenter: Boolean,
 ) {
     val scope = rememberCoroutineScope()
     // Pulling the sheet down past the controls hides it, for an uncluttered practice view.
@@ -364,20 +486,33 @@ private fun SheetPlayer(
     val peek = with(density) { peekPx.toDp() }
     val screenHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
 
-    // When the centre play/pause button was last shown or used; it fades out after a moment.
-    var centerShownAt by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(centerShownAt) { if (centerShownAt != null) { delay(2_500); centerShownAt = null } }
+    // When the centre play/pause button was last shown or used. While paused it stays, with the
+    // frame buttons beside it, until a tap beside it. While playing it hides with the bar (below),
+    // or on its own after a moment in the steps where the bar stays up.
+    // Shown when the player opens, so play and Revolution are there from the start.
+    var centerShownAt by remember { mutableStateOf<Long?>(System.nanoTime()) }
+    LaunchedEffect(centerShownAt, playing, autoFade, holdCenter) {
+        if (centerShownAt != null && playing && !autoFade && !holdCenter) { delay(HIDE_AFTER_MS); centerShownAt = null }
+    }
+    // Double-tap skips, shown in the middle for a moment. Quick repeats in the same direction add
+    // up ("+10 s"); the total is kept while the label fades out.
+    var skipShownAt by remember { mutableStateOf<Long?>(null) }
+    var skipTotal by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(skipShownAt) { if (skipShownAt != null) { delay(800); skipShownAt = null } }
 
-    // Fading while looping: restarts on every touch of the bar or the video.
+    // Like a normal video player: while playing, the bar, the speed button and the centre button
+    // all hide 5 s after the last touch of any of them or the video; a tap brings them back.
+    // Pausing brings them back and keeps them up.
     var lastTouch by remember { mutableLongStateOf(0L) }
     var faded by remember { mutableStateOf(false) }
     fun wake() { faded = false; lastTouch = System.nanoTime() }
     LaunchedEffect(autoFade, lastTouch, expanded) {
         if (!autoFade || expanded) { faded = false; return@LaunchedEffect }
-        delay(3_000)
+        delay(HIDE_AFTER_MS)
         faded = true
+        centerShownAt = null
     }
-    val barAlpha by animateFloatAsState(if (faded) 0f else 1f, tween(600), label = "barAlpha")
+    val barAlpha by animateFloatAsState(if (faded) 0f else 1f, tween(FADE_MS), label = "barAlpha")
     // Darker when pulled up, so the list reads well over the video.
     val scrim by animateFloatAsState(if (expanded) 0.9f else 0.6f, label = "scrim")
 
@@ -402,7 +537,7 @@ private fun SheetPlayer(
                         awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); lastTouch = System.nanoTime() } }
                     },
                 ) {
-                    Column(Modifier.fillMaxWidth().onSizeChanged { peekPx = it.height }) {
+                    Column(Modifier.fillMaxWidth().onSizeChanged { peekPx = it.height }.tutorialTarget(TutorialStep.MoreVideos)) {
                         Box(
                             Modifier.fillMaxWidth().clickable {
                                 scope.launch { if (expanded) sheet.bottomSheetState.partialExpand() else sheet.bottomSheetState.expand() }
@@ -438,38 +573,123 @@ private fun SheetPlayer(
             contentAlignment = if (aspect < 1f) Alignment.TopCenter else Alignment.Center,
         ) {
             player(Modifier.aspectRatio(aspect))
-            // A tap on the video toggles the controls: it shows the centre play/pause button for a
-            // moment and brings the bar back if it's hidden or faded; a tap beside the button
-            // while it's showing fades both away. (A swipe up from the bottom edge is taken by the
-            // system to reveal its bars.) With YouTube's controls showing, taps go to them instead.
+            // A tap on the video toggles the controls: it shows the centre play/pause button (and,
+            // while paused, the frame buttons beside it) and brings the bar back if it's hidden or
+            // faded; a tap beside the buttons while they're showing fades them away. A double tap
+            // on the left or right half skips back or forward. (A swipe up from the bottom edge is
+            // taken by the system to reveal its bars.) With YouTube's controls showing, taps go to
+            // them instead.
+            // Everything on the video hides with the bar: nothing stays up once it has faded.
+            // Not while the sheet is pulled up over the video.
+            val centerVisible = tapToPause && !faded && !expanded && (centerShownAt != null || holdCenter)
+            val controlsVisible = !faded && !hidden
+            val centerShowing by rememberUpdatedState(centerVisible)
+            // Setting up a loop (or on the tour), nothing hides: the Set button must stay in reach.
+            val holding by rememberUpdatedState(holdCenter)
             if (tapToPause || hidden || faded) Box(
-                Modifier.matchParentSize().clickable(interactionSource = null, indication = null) {
-                    if (tapToPause && centerShownAt != null && !expanded) {
-                        centerShownAt = null
-                        faded = true
-                    } else {
-                        if (tapToPause) centerShownAt = System.nanoTime()
-                        wake()
-                        if (hidden) scope.launch { sheet.bottomSheetState.partialExpand() }
-                    }
+                Modifier.matchParentSize().pointerInput(tapToPause, expanded, hidden) {
+                    detectTapGestures(
+                        onTap = {
+                            if (holding) {
+                                wake()
+                                if (hidden) scope.launch { sheet.bottomSheetState.partialExpand() }
+                            } else if (centerShowing && !expanded) {
+                                centerShownAt = null
+                                faded = true
+                            } else {
+                                if (tapToPause) centerShownAt = System.nanoTime()
+                                wake()
+                                if (hidden) scope.launch { sheet.bottomSheetState.partialExpand() }
+                            }
+                        },
+                        onDoubleTap = { at ->
+                            val sec = if (at.x < size.width / 2) -SKIP_SEC else SKIP_SEC
+                            onSkip(sec)
+                            val adding = skipShownAt != null && skipTotal * sec > 0f
+                            skipTotal = if (adding) skipTotal + sec else sec
+                            skipShownAt = System.nanoTime()
+                        },
+                    )
                 },
             )
             AnimatedVisibility(
-                tapToPause && centerShownAt != null, enter = fadeIn(), exit = fadeOut(),
-                modifier = Modifier.align(Alignment.Center),
+                skipShownAt != null, enter = fadeIn(), exit = fadeOut(tween(FADE_MS)),
+                // Just above play/pause, which sits in the middle.
+                modifier = Modifier.align(Alignment.Center).offset(y = -(PLAY_SIZE / 2 + 40.dp)),
             ) {
-                FilledIconButton(
-                    onClick = { onTogglePlay(); centerShownAt = System.nanoTime(); wake() },
-                    modifier = Modifier.size(72.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = Color.Black.copy(alpha = 0.55f), contentColor = Color.White,
-                    ),
-                ) {
-                    Icon(
-                        if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        if (playing) "Pause" else "Play",
-                        Modifier.size(40.dp),
+                Text(
+                    (if (skipTotal < 0f) "−" else "+") + "${kotlin.math.abs(skipTotal).toInt()} s",
+                    color = Color.White,
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 24.dp, vertical = 12.dp),
+                )
+            }
+            // Play/pause in the middle of the screen, with the frame buttons either side when paused.
+            AnimatedVisibility(centerVisible, enter = fadeIn(), exit = fadeOut(tween(FADE_MS)), modifier = Modifier.align(Alignment.Center)) {
+                val colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = Color.Black.copy(alpha = 0.55f), contentColor = Color.White,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    if (!playing) FrameButton(-1, frameStep, large = true, onClick = { onFrameButton(-1); centerShownAt = System.nanoTime(); wake() },
+                        modifier = Modifier.tutorialTarget(TutorialStep.FrameButtons))
+                    FilledIconButton(
+                        onClick = { onTogglePlay(); centerShownAt = System.nanoTime(); wake() },
+                        modifier = Modifier.size(PLAY_SIZE).tutorialTarget(TutorialStep.FrameButtons),
+                        colors = colors,
+                    ) {
+                        Icon(
+                            if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            if (playing) "Pause" else "Play",
+                            Modifier.size(40.dp),
+                        )
+                    }
+                    if (!playing) FrameButton(
+                        1, frameStep, large = true,
+                        onClick = { onFrameButton(1); centerShownAt = System.nanoTime(); wake() },
+                        modifier = Modifier.tutorialTarget(TutorialStep.FrameButtons),
                     )
+                }
+            }
+            // Revolution or the step's button (Cancel or Back to its right), just under the play
+            // button. With YouTube's controls taking taps there are no centre buttons, so it comes
+            // and goes with the bar instead.
+            if (stepAction != null) BoxWithConstraints(Modifier.matchParentSize()) {
+                AnimatedVisibility(
+                    if (tapToPause) centerVisible else controlsVisible,
+                    enter = fadeIn(), exit = fadeOut(tween(FADE_MS)),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = maxHeight / 2 + PLAY_SIZE / 2 + 12.dp),
+                ) {
+                    Box(Modifier.pointerInput(Unit) {
+                        // A touch here counts as activity, like the bar.
+                        awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); wake(); centerShownAt = System.nanoTime() } }
+                    }) { stepAction() }
+                }
+            }
+            // The screen's top corners (out on the black bars beside a wide video, so they cover
+            // less of it): speed on the right whenever the controls are, back on the left with
+            // the centre ones.
+            Box(Modifier.matchParentSize().padding(12.dp)) {
+                // Also while the sheet is pulled up (the centre buttons hide then; back stays).
+                AnimatedVisibility(centerVisible || expanded, enter = fadeIn(), exit = fadeOut(tween(FADE_MS)), modifier = Modifier.align(Alignment.TopStart)) {
+                    FilledIconButton(
+                        onClick = onBack,
+                        modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape).tutorialTarget(TutorialStep.Leave),
+                        // Nearly solid: YouTube's title text sits under this corner.
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = 0.8f), contentColor = Color.White),
+                    ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                }
+                AnimatedVisibility(
+                    centerVisible || controlsVisible, enter = fadeIn(), exit = fadeOut(tween(FADE_MS)),
+                    modifier = Modifier.align(Alignment.TopEnd),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RotationLockButton(rotationLocked, onClick = { onToggleRotationLock(); wake() }, modifier = Modifier.tutorialTarget(TutorialStep.RotationLock))
+                        SpeedButton(
+                            speedLabel,
+                            onClick = { onSpeed(); wake() },
+                            modifier = Modifier.tutorialTarget(TutorialStep.ChangeSpeed),
+                        )
+                    }
                 }
             }
         }
@@ -492,6 +712,29 @@ private fun PlayerMenu(hideOverlay: Boolean, onToggleOverlay: () -> Unit, mirror
                 trailingIcon = { Checkbox(hideOverlay, onCheckedChange = null) },
                 onClick = { open = false; onToggleOverlay() },
             )
+        }
+    }
+}
+
+/**
+ * The other videos of the trick this one teaches (from every channel), so another take on the
+ * same trick is a tap away. Opening one replaces this video.
+ */
+@Composable
+private fun TrickVideos(trick: TrickGroup, videoId: String, onOpen: (String) -> Unit) {
+    val others = trick.videos.filter { it.video.id != videoId }
+    Column(Modifier.padding(top = 8.dp, bottom = 16.dp)) {
+        HorizontalDivider(Modifier.padding(bottom = 4.dp))
+        Text("More ${trick.name}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(16.dp, 8.dp))
+        if (others.isEmpty()) Text(
+            "No other videos of this trick yet.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        others.forEach { vc ->
+            key(vc.video.id) {
+                MediaRow(vc.video.thumbnailUrl, vc.video.title, vc.channelTitle, onClick = { onOpen(vc.video.id) })
+            }
         }
     }
 }
