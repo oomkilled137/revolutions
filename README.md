@@ -2,38 +2,12 @@
 
 Collects yoyo tutorial videos from YouTube channels in one Android app, with A-B looping and slow-motion so you can drill the hard part of a trick.
 
-See [docs/SPEC.md](docs/SPEC.md) for the spec, data model and phased plan.
+| Demo | Tricks | Elements | Looping |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/demo.gif" width="190" alt="Demo: finding the Flick Whip Combo through Elements, then looping part of it with Revolution at a slower speed and saving the loop"> | <img src="docs/screenshots/tricks.jpg" width="190" alt="Tricks: tutorial videos from every channel, each with its trick name"> | <img src="docs/screenshots/elements.jpg" width="190" alt="Elements: mounts, combos and elements found in the tutorials, with how many tricks include each"> | <img src="docs/screenshots/looping-vertical.jpg" width="190" alt="Looping a vertical video, with Stop under play and the A and B panels under the seek bar"> |
+| Find a trick and loop the hard part | Every channel's tutorials, named by trick | Browse by mount, combo or element | A-B loop at any speed, down to frame by frame |
 
-## Screenshots
-
-<p>
-  <img src="docs/screenshots/demo.gif" width="240" alt="Demo: finding the Flick Whip Combo through Elements, then looping part of it with Revolution at a slower speed and saving the loop">
-</p>
-<p>
-  <img src="docs/screenshots/tricks.jpg" width="160" alt="Tricks: tutorial videos from every channel, each with its trick name">
-  <img src="docs/screenshots/by-trick.jpg" width="160" alt="Tricks: tricks in A to Z order, with their videos and channels">
-  <img src="docs/screenshots/channels.jpg" width="160" alt="Channels: a grid of channel cards">
-  <img src="docs/screenshots/player-vertical.jpg" width="160" alt="A vertical video, with play and the Revolution button in the middle">
-  <img src="docs/screenshots/more-videos.jpg" width="160" alt="The bar pulled up: saved loops and more videos of the same trick">
-  <img src="docs/screenshots/looping-vertical.jpg" width="160" alt="Looping a vertical video, with Stop under play and the A and B panels under the seek bar">
-</p>
-<p>
-  <img src="docs/screenshots/elements.jpg" width="160" alt="Elements: mounts, combos and elements found in the tutorials, with how many tricks include each">
-  <img src="docs/screenshots/element-type.jpg" width="160" alt="Picture: its elements and types, with All picture tricks at the top">
-  <img src="docs/screenshots/element.jpg" width="160" alt="Tower, inside Picture: Eiffel Tower, Double Tower and Reverse Tower">
-  <img src="docs/screenshots/hide-elements.jpg" width="160" alt="Hide tricks with…: whole types, or open one to hide single elements">
-</p>
-<p>
-  <img src="docs/screenshots/player.jpg" width="410" alt="A horizontal video in landscape, with the Revolution button under play">
-  <img src="docs/screenshots/revolution-set-b.jpg" width="410" alt="Setting B, with A's time and nudges in the bar">
-</p>
-<p>
-  <img src="docs/screenshots/looping.jpg" width="410" alt="Looping between A and B at 0.5×, with Stop under play and A, B and Save beside the seek bar">
-  <img src="docs/screenshots/speed.jpg" width="410" alt="The speed picker, from frame by frame to 1×">
-</p>
-<p>
-  <img src="docs/screenshots/frame-by-frame.jpg" width="410" alt="Paused in frame by frame, with −10 and +10 frame buttons either side of play">
-</p>
+More screenshots are in [docs/screenshots](docs/screenshots). See [docs/SPEC.md](docs/SPEC.md) for the spec, data model and phased plan.
 
 ## Install on a phone
 
