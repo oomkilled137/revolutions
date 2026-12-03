@@ -123,6 +123,11 @@ class MainActivity : ComponentActivity() {
                                 repo,
                                 args.getString("videoId")!!,
                                 loopId = args.getLong("loop").takeIf { it >= 0 },
+                                onBack = { nav.popBackStack() },
+                                // In place of this video, so Back still goes to the list.
+                                onOpenVideo = { id ->
+                                    nav.navigate("player/$id") { popUpTo(entry.destination.id) { inclusive = true } }
+                                },
                             )
                         }
                     }

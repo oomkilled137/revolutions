@@ -47,20 +47,42 @@ enum class TutorialStep(
     ),
     AddChannel("Tap Add to import ${STARTER_CHANNEL.name}."),
     GoBack("Tap back to see your library."),
+    /** Only for people who finished an older tour: what's new, before the player part of it. */
+    WhatsNew(
+        "Revolutions has a new player: frame by frame, double tap to skip, turning with your phone, and more videos of the same trick. Here's a quick look.",
+        button = "Show me",
+    ),
     OpenVideo("Tap a video to watch it.", waiting = "Importing ${STARTER_CHANNEL.name}. The first videos appear in a moment."),
-    Revolution("This is Revolution mode, for drilling the hard part of a trick. Tap Revolution."),
-    SetA("Play or drag to the start of the hard part, then tap Set A."),
-    SetB("Let it play to the end of the part, then tap Set B."),
-    Speed("Pick a speed. 0.5× is a good start."),
+    // The main flow: each step waits for the user to do it.
+    Revolution("This is Revolution mode, for drilling the hard element of a trick. Tap Revolution."),
+    SetA("Play or drag to the start of the hard element, then tap Set A."),
+    SetB("Let it play to the end of the element, then tap Set B."),
+    Speed("The video waits while you pick a speed. 0.5× is a good start. A default speed can be set up in Settings, so it doesn't ask."),
     Looping(
-        "It loops until you tap Stop. Save keeps the loop for next time; pull the bar up to see saved loops.",
+        "It loops until you tap Stop. Save keeps the loop for next time, and A and B nudge its ends.",
         button = "Next",
     ),
-    Leave("Press Back to return to the list."),
+    // Optional extras: pointed at, with Next; nothing to do.
+    ChangeSpeed(
+        "Change the speed here any time. The slowest, Frame by frame, steps through one frame a second. The default speed can be set up in Settings.",
+        button = "Next",
+    ),
+    FrameButtons(
+        "Tap the video for these controls. When paused, buttons either side of play step back or forward 10 frames; how many is configurable in Settings.",
+        button = "Next",
+    ),
+    DoubleTap("Double tap the left or right half of the video to skip back or forward 5 seconds.", button = "Next"),
+    RotationLock("Turn your phone and the video turns with it. This button locks the screen the way it is.", button = "Next"),
+    MoreVideos("Pull this bar up for your saved loops, and other videos of the same trick from every channel.", button = "Next"),
+    Leave("Tap back to return to the list."),
     LongPress("Long-press a video for its options: favorite, change its trick, or move it out of Tricks."),
     ChannelsTab("Tap Channels."),
     Channels(
         "Tap a channel for just its videos, or long-press it to remove it. The last card adds more channels.",
+        button = "Next",
+    ),
+    Settings(
+        "Settings is here: the default speed, how many frames the frame buttons step, the theme, and Show tutorial to see this again.",
         button = "Done",
     ),
 }
@@ -69,13 +91,41 @@ class Tutorial(private val prefs: SharedPreferences) {
     var step by mutableStateOf<TutorialStep?>(null)
         private set
     /** Where each step's control is, in window coordinates. */
-    val targets = mutableStateMapOf<TutorialStep, Rect>()
+    private val targets = mutableStateMapOf<Pair<TutorialStep, Any>, Rect>()
 
-    val seen get() = prefs.getBoolean(KEY_SEEN, false)
+    /** Where [step]'s control is: one rect, or the box around several (e.g. bar and Set button). */
+    fun target(step: TutorialStep): Rect? = targets.filterKeys { it.first == step }.values
+        .reduceOrNull { a, b -> Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom)) }
 
-    /** From the start, or from the library part if channels are already there. */
+    fun setTarget(step: TutorialStep, key: Any, bounds: Rect) { targets[step to key] = bounds }
+    fun removeTarget(step: TutorialStep, key: Any) { targets.remove(step to key) }
+
+    /** The newest tour version finished (or skipped); 1 for the first tour, before versions. */
+    private val seenVersion get() = prefs.getInt(KEY_VERSION, if (prefs.getBoolean(KEY_SEEN, false)) 1 else 0)
+    val seen get() = seenVersion >= VERSION
+
+    /** Showing what's new to someone who finished an older tour. */
+    private var updateTour = false
+
+    /**
+     * The steps this run of the tour goes through: a first tour skips what's new; an update
+     * tour is what's new and the player, then where Settings is (they know the library).
+     */
+    val steps: List<TutorialStep>
+        get() = if (updateTour) TutorialStep.entries.subList(TutorialStep.WhatsNew.ordinal, TutorialStep.Leave.ordinal + 1) + TutorialStep.Settings
+        else TutorialStep.entries - TutorialStep.WhatsNew
+
+    /**
+     * From the start, or from the library part if channels are already there. After an update,
+     * someone who finished an older tour starts at what's new.
+     */
     fun start(hasChannels: Boolean) {
-        step = if (hasChannels) TutorialStep.OpenVideo else TutorialStep.Welcome
+        updateTour = seenVersion in 1 until VERSION && hasChannels
+        step = when {
+            updateTour -> TutorialStep.WhatsNew
+            hasChannels -> TutorialStep.OpenVideo
+            else -> TutorialStep.Welcome
+        }
     }
 
     /** Set from Settings; the library starts the tour when it next appears. */
@@ -99,13 +149,15 @@ class Tutorial(private val prefs: SharedPreferences) {
     }
 
     fun next() {
-        val nextStep = TutorialStep.entries.getOrNull((step ?: return).ordinal + 1)
+        val order = steps
+        val nextStep = order.getOrNull(order.indexOf(step ?: return) + 1)
         if (nextStep == null) finish() else step = nextStep
     }
 
     fun finish() {
         step = null
-        prefs.edit { putBoolean(KEY_SEEN, true) }
+        updateTour = false
+        prefs.edit { putBoolean(KEY_SEEN, true); putInt(KEY_VERSION, VERSION) }
     }
 
     /** The library came into view. */
@@ -131,6 +183,12 @@ class Tutorial(private val prefs: SharedPreferences) {
 
     private companion object {
         const val KEY_SEEN = "seen"
+        const val KEY_VERSION = "seen_version"
+        /**
+         * Raise this when the tour gains something everyone should see: people who finished an
+         * older one get it again, from [TutorialStep.WhatsNew]. 2: the reworked player.
+         */
+        const val VERSION = 2
     }
 }
 
@@ -139,8 +197,10 @@ val LocalTutorial = staticCompositionLocalOf<Tutorial?> { null }
 /** Marks this control as what [step] points at. */
 fun Modifier.tutorialTarget(step: TutorialStep): Modifier = composed {
     val t = LocalTutorial.current ?: return@composed this
-    DisposableEffect(t, step) { onDispose { t.targets.remove(step) } }
-    onGloballyPositioned { t.targets[step] = it.boundsInWindow() }
+    // Several controls can mark the same step; the hole goes around all of them.
+    val key = remember { Any() }
+    DisposableEffect(t, step) { onDispose { t.removeTarget(step, key) } }
+    onGloballyPositioned { t.setTarget(step, key, it.boundsInWindow()) }
 }
 
 /** Draws the current step over the whole window. Put it above everything else. */
@@ -157,7 +217,7 @@ fun TutorialOverlay(t: Tutorial) {
         val w = with(density) { maxWidth.toPx() }
         // A position left over from another layout (e.g. before the screen rotated) can lie
         // off screen for a frame; ignore it until the control reports where it is now.
-        val hole = t.targets[step]?.translate(-origin)?.inflate(pad)
+        val hole = t.target(step)?.translate(-origin)?.inflate(pad)
             ?.takeIf { it.left >= -pad && it.top >= -pad && it.right <= w + pad && it.bottom <= h + pad }
         when {
             hole != null -> {
@@ -177,11 +237,21 @@ fun TutorialOverlay(t: Tutorial) {
             step.button != null -> Box(Modifier.fillMaxSize().background(scrim).blockTouches())
         }
 
-        // The card goes on the far side of the hole from the screen edge it's nearest.
+        // The card goes on the far side of the hole from the screen edge it's nearest; beside
+        // it instead when there isn't room above or below (a control mid-screen in landscape).
         val card = Modifier.padding(horizontal = 16.dp).widthIn(max = 420.dp)
+        val roomV = with(density) { maxOf(hole?.top ?: 0f, h - (hole?.bottom ?: h)).toDp() }
+        val roomH = with(density) { maxOf(hole?.left ?: 0f, w - (hole?.right ?: w)).toDp() }
         when {
             hole == null && step.button != null -> TutorialCard(t, step, step.text, card.align(Alignment.Center))
             hole == null -> TutorialCard(t, step, step.waiting ?: step.text, card.align(Alignment.TopCenter).padding(top = 64.dp))
+            roomV < 200.dp && roomH >= 300.dp -> with(density) {
+                val left = hole.left > w - hole.right
+                val y = (hole.center.y.toDp() - 90.dp).coerceIn(16.dp, maxOf(16.dp, maxHeight - 196.dp))
+                val width = Modifier.widthIn(max = minOf(420.dp, roomH - 32.dp))
+                if (left) TutorialCard(t, step, step.text, Modifier.align(Alignment.TopEnd).padding(top = y, end = (w - hole.left).toDp() + 16.dp).then(width))
+                else TutorialCard(t, step, step.text, Modifier.align(Alignment.TopStart).padding(top = y, start = hole.right.toDp() + 16.dp).then(width))
+            }
             hole.center.y < h / 2 -> {
                 val top = with(density) { (hole.bottom + 16.dp.toPx()).coerceAtLeast(0f).toDp() }
                 TutorialCard(t, step, step.text, card.align(Alignment.TopCenter).padding(top = top))
@@ -199,14 +269,14 @@ private fun TutorialCard(t: Tutorial, step: TutorialStep, text: String, modifier
     ElevatedCard(modifier.blockTouches()) {
         Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
             Text(
-                "${step.ordinal + 1} of ${TutorialStep.entries.size}",
+                "${t.steps.indexOf(step) + 1} of ${t.steps.size}",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
             )
             Spacer(Modifier.height(4.dp))
             Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(end = 8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                if (step.ordinal < TutorialStep.entries.lastIndex) TextButton(onClick = t::finish) { Text("Skip tutorial") }
+                if (step != t.steps.last()) TextButton(onClick = t::finish) { Text("Skip tutorial") }
                 step.button?.let { label -> TextButton(onClick = t::next) { Text(label) } }
             }
         }

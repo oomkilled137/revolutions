@@ -6,23 +6,23 @@ See [docs/SPEC.md](docs/SPEC.md) for the spec, data model and phased plan.
 
 ## Screenshots
 
-**Library.** Tricks lists every tutorial from your channels, named by trick. By trick groups videos of the same trick across channels. Channels shows each channel as a card; tap one for just its videos.
-
 <p>
-  <img src="docs/screenshots/tricks.png" width="200" alt="Tricks tab: tutorial videos, each with its trick name">
-  <img src="docs/screenshots/by-trick.png" width="200" alt="By trick: tricks in A to Z order, with the number of videos and channels">
-  <img src="docs/screenshots/channels.png" width="200" alt="Channels tab: a grid of channel cards with tutorial and video counts">
-  <img src="docs/screenshots/channel.png" width="200" alt="A channel's page, filtered to tutorials only">
-</p>
-
-**Revolution mode.** Tap Revolution, set A at the start of the hard part and B at its end, pick a speed, and it loops until you stop it. Save keeps the loop for next time.
-
-<p>
-  <img src="docs/screenshots/revolution-set-a.png" width="410" alt="Player with the Set A button">
-  <img src="docs/screenshots/revolution-speed.png" width="410" alt="A and B set, choosing a speed from 0.25× to 1×">
+  <img src="docs/screenshots/tricks.jpg" width="160" alt="Tricks: tutorial videos from every channel, each with its trick name">
+  <img src="docs/screenshots/by-trick.jpg" width="160" alt="By trick: tricks in A to Z order, with their videos and channels">
+  <img src="docs/screenshots/channels.jpg" width="160" alt="Channels: a grid of channel cards">
+  <img src="docs/screenshots/player-vertical.jpg" width="160" alt="A vertical video, with play and the Revolution button in the middle">
+  <img src="docs/screenshots/more-videos.jpg" width="160" alt="The bar pulled up: saved loops and more videos of the same trick">
 </p>
 <p>
-  <img src="docs/screenshots/revolution-looping.png" width="410" alt="Looping between A and B at 0.5×, with Save and Stop">
+  <img src="docs/screenshots/player.jpg" width="410" alt="A horizontal video in landscape, with the Revolution button under play">
+  <img src="docs/screenshots/revolution-set-b.jpg" width="410" alt="Setting B, with A's time and nudges in the bar">
+</p>
+<p>
+  <img src="docs/screenshots/looping.jpg" width="410" alt="Looping between A and B at 0.5×, with Stop and Save">
+  <img src="docs/screenshots/speed.jpg" width="410" alt="The speed picker, from frame by frame to 1×">
+</p>
+<p>
+  <img src="docs/screenshots/frame-by-frame.jpg" width="410" alt="Paused in frame by frame, with −10 and +10 frame buttons either side of play">
 </p>
 
 ## Install on a phone
@@ -40,6 +40,7 @@ On first launch nothing is imported: the app opens the channel picker (**Sources
 ## CI
 GitHub Actions (`.github/workflows/android.yml`) builds the debug APK on every push and pull request that changes code (changes to only Markdown files or `docs/` skip it, to save Actions minutes).
 - **Releases:** on a push to `main` the workflow also publishes a GitHub Release (`v0.1.<commit count>`) with the signed APK, which Obtainium installs from.
+- **Test builds:** a push to any other branch publishes a prerelease (`v0.1.<commit count>-<branch>`) to try on a phone before merging; each branch keeps only its newest, and they're deleted with the branch. See [docs/SIDELOADING.md](docs/SIDELOADING.md#test-builds-from-a-branch).
 - **Download the APK:** open the run under the repo's **Actions** tab and grab the `revolutions-debug-apk` artifact at the bottom of the summary page (it's a zip containing `app-debug.apk`). Lint runs too, but doesn't fail the build yet; its report is the `lint-report` artifact.
 - **API key:** CI writes `local.properties` from the `YOUTUBE_API_KEY` repository secret. Without it the APK still builds, but with an empty key, so channel sync won't work. Set it once with:
   ```sh
@@ -49,7 +50,7 @@ GitHub Actions (`.github/workflows/android.yml`) builds the debug APK on every p
 
 ## How it works
 - **Ingest:** `channels.list` (by @handle, channel id, or search) → uploads playlist → `playlistItems.list`, 50 per page. A channel's first import resumes where it stopped; later refreshes stop at the first known video, so they cost about 1 quota unit per channel. `videos.list` (1 unit per 50 videos) adds duration, livestream details and the video's shape (vertical or horizontal).
-- **Screens:** a bottom bar switches between **Tricks** (tutorials from every channel) and **Channels** (a grid of channel cards; tap one for just its videos, long-press for "Remove channel", or tap "Add channels" to add more). Shared styling lives in `ui/Theme.kt` and `ui/Components.kt`. Long-press a video for its options (favorite, change trick, Tricks). On first launch a guided tutorial (`ui/Tutorial.kt`) highlights one control at a time, starting by adding a small channel; it can be skipped, and "Show tutorial" in Settings replays it. Settings (the cog, top right) also has the default loop speed and the theme (System, Light, Dark).
+- **Screens:** a bottom bar switches between **Tricks** (tutorials from every channel) and **Channels** (a grid of channel cards; tap one for just its videos, long-press for "Remove channel", or tap "Add channels" to add more). Shared styling lives in `ui/Theme.kt` and `ui/Components.kt`. Long-press a video for its options (favorite, change trick, Tricks). On first launch a guided tutorial (`ui/Tutorial.kt`) highlights one control at a time, starting by adding a small channel; the Revolution steps wait for you to use them, the optional player extras just point at the control with a Next button. It can be skipped, and "Show tutorial" in Settings replays it. After an update that changes the tour (`Tutorial.VERSION`), people who finished the old one see a short "what's new" tour of the player once. Settings (the cog, top right) also has the default loop speed, how many frames the frame buttons step, and the theme (System, Light, Dark).
 - **Tricks view:** `data/Classifier.kt` keeps tutorials and leaves out livestreams, vlogs, business updates, contest results and similar by title; you can move any video in or out. `data/TrickNamer.kt` groups tutorials by the trick named in their titles, across channels; "Change trick…" and rename/merge fixes are stored locally.
 - **Chapters:** timestamps in video descriptions (`1:23 Trapeze`) are parsed into ready-made loop sections.
 - **Player:** android-youtube-player 13 (YouTube's own embedded player in a WebView). Every video plays fullscreen in its own orientation. Looping seeks back to A whenever the current time passes B.
@@ -57,9 +58,14 @@ GitHub Actions (`.github/workflows/android.yml`) builds the debug APK on every p
 - **Data:** Room, in `yoyo.db` on the device only: `channels`, `videos` (including resume position and manual trick), `segments` (chapters and saved loops), and `trick_aliases` (trick renames and merges). Schemas are exported to `app/schemas/`. Descriptions are parsed for chapters at sync time and never stored; list thumbnails use the 320×180 `mqdefault` size. `segments.elementId` is reserved for a future central trick database (#7).
 
 ## Player controls
-- **Revolution:** a guided loop in three steps: **Set A** at the current time, play on and **Set B**, then pick a speed (0.25×, 0.5×, 0.75× or 1×). Nudge A or B by 0.5 s at any step. **Save** stores the loop with a name; saving a loop you're already practising offers **Update** or **Save as new**.
-- **The controls bar** sits over the bottom of the video. Pull it up for the video's saved loops and chapters (tap one to loop it) and the menu; pull it down to hide it. While a loop runs it fades out after 3 s.
-- **Tapping the video** shows a centre play/pause button and brings the bar back; a second tap beside the button hides both.
+- **Revolution:** the button under the centre play button (with the app's yoyo icon) starts a guided loop, and becomes each step's button in the same spot: **Set A** at the current time, play on and **Set B**, with **Cancel** or **Back** to its right. Then the speed: the default from Settings starts the loop straight away; with "Ask each time" the video pauses on A and the speed picker opens (the speed button reopens it if closed). While setting up, nothing hides, and the bar stays for seeking. A's panel (and B's) nudge either end by 0.5 s. While looping, **Save** (an icon) sits beside the seek bar, and under it A and B each have their own panel centred in their half of the bar, with **Stop** between them. **Save** stores the loop with a name; saving a loop you're already practising offers **Update** or **Save as new**.
+- **Speed:** the speed button in the screen's top right corner (e.g. "0.5×", shown whenever the controls are) opens a picker: **Frame by frame**, 0.25×, 0.5×, 0.75× or 1×. It's always there, looping or not. Stopping (or cancelling) Revolution puts back the speed from before it started, even if it was changed while looping.
+- **Frame by frame** is the slowest speed. YouTube stays paused and the app moves it one frame (1/30 s; YouTube doesn't report the frame rate) each second while "playing". In a loop, going past B goes back to A.
+- **Frame buttons:** whenever the video is paused, "−10 frames" and "+10 frames" sit either side of the centre play/pause button. Settings sets the step (1, 5, 10, 15 or 30 frames).
+- **Double tap** the left or right half of the video to skip back or forward 5 s; "+5 s" fades in the middle of the screen, and quick repeats add up.
+- **Rotation:** a video opens in its own shape's orientation; turn the phone and the player follows it (a horizontal video in portrait, or a vertical one in landscape), as long as auto-rotate is on. The rotation button beside speed locks the screen as it is (lit while locked; remembered across videos).
+- **The controls bar** sits over the bottom of the video. Pull it up for the video's saved loops and chapters (tap one to loop it), the other videos of the same trick from every channel (tap one to watch it instead; Back still goes to the list), and the menu; pull it down to hide it. It holds the seek bar and time (and the loop's panels during Revolution); play/pause and the frame buttons are in the centre of the video, or in the bar when "Hide YouTube overlay" is off. While the video plays, everything on the video hides together 5 s after the last touch, like a normal video player; a tap brings it back. Nothing hides while paused, or while setting A, B or the speed.
+- **Tapping the video** brings the controls back: the bar, play/pause in the middle of the screen (with Revolution under it), back in the top left corner and speed in the top right. A second tap beside them hides them all.
 - **Menu:** "Mirror video (left-handed)" and "Hide YouTube overlay".
 - **Resume:** videos pick up where you left off ("Start over" to go back to the beginning). The library's "Pick up where you left off" row reopens recent loops at their last speed.
 - If YouTube won't play a video in the app, **Open in YouTube** hands it to the YouTube app.

@@ -82,7 +82,7 @@ data class SegmentEntity(
     /** Saved loops only: for the recent list and to restart at the speed last used. */
     val createdAt: Long? = null,
     val lastUsedAt: Long? = null,
-    /** [com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlaybackRate] name. */
+    /** [dev.revolutions.ui.Speed.key]: a YouTube rate name, or "FRAMES" for frame by frame. */
     val lastRate: String? = null,
 )
 

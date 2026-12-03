@@ -1,0 +1,28 @@
+name: Prerelease cleanup
+
+# Deleting a branch (e.g. after its pull request merges) removes its test prereleases and
+# their tags, made by the prerelease job in android.yml.
+on: delete
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    name: Delete the branch's prereleases
+    if: github.event.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete prereleases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.ref }}
+        run: |
+          # Same slug as the version suffix in android.yml.
+          slug=$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-40 | sed -E 's/-+$//')
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.prerelease) | .tag_name' |
+            { grep -xE "v0\.1\.[0-9]+-$slug" || true; } |
+            while read -r tag; do
+              echo "Deleting $tag"
+              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+            done

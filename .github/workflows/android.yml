@@ -76,6 +76,16 @@ jobs:
             echo "::warning::SIGNING_KEYSTORE_B64 secret is not set; this APK is signed with a throwaway key."
           fi
 
+      # Branch builds are versioned 0.1.<count>-<branch>, so a prerelease can't take a tag
+      # main will use, and the app shows which branch it came from.
+      - name: Version suffix for branch builds
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          slug=$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-40 | sed -E 's/-+$//')
+          echo "REVOLUTIONS_VERSION_SUFFIX=-$slug" >> "$GITHUB_ENV"
+
       - name: Make gradlew executable
         run: chmod +x gradlew
 
@@ -85,7 +95,7 @@ jobs:
       # Same formula as app/build.gradle.kts: 0.1.<commit count>.
       - name: Name the APK by version
         run: |
-          version="0.1.$(git rev-list --count HEAD)"
+          version="0.1.$(git rev-list --count HEAD)${REVOLUTIONS_VERSION_SUFFIX:-}"
           echo "VERSION=$version" >> "$GITHUB_ENV"
           mv app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/revolutions-$version.apk"
 
@@ -137,3 +147,43 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Revolutions $version" \
             --generate-notes
+
+  # Every push to another branch publishes a prerelease (tag v0.1.<count>-<branch>) to test on
+  # a phone before merging. Obtainium and the "latest release" link skip prereleases unless
+  # asked, so ordinary installs never see them. Each branch keeps only its newest prerelease;
+  # prerelease-cleanup.yml removes them when the branch is deleted.
+  prerelease:
+    name: Publish branch prerelease
+    needs: build
+    if: github.event_name == 'push' && github.ref != 'refs/heads/main' && startsWith(github.ref, 'refs/heads/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: revolutions-debug-apk
+          path: apk
+
+      - name: Replace the branch's prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          apk=$(ls apk/revolutions-*.apk)
+          version=$(basename "$apk" .apk); version=${version#revolutions-}
+          suffix=${version#0.1.*-}
+          # Older prereleases from this branch: the exact suffix, so "mode" doesn't match "frame-mode".
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.prerelease) | .tag_name' |
+            { grep -xE "v0\.1\.[0-9]+-$suffix" || true; } |
+            while read -r tag; do
+              echo "Deleting $tag"
+              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+            done
+          gh release create "v$version" "$apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Revolutions $version (test build from $BRANCH)" \
+            --notes "Test build from branch \`$BRANCH\` at $GITHUB_SHA. Not a release: it's replaced by the branch's next push and deleted with the branch."

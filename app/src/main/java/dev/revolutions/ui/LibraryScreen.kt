@@ -89,7 +89,7 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text(tab.label) },
                 actions = {
-                    IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
+                    IconButton(onClick = onSettings, modifier = Modifier.tutorialTarget(TutorialStep.Settings)) { Icon(Icons.Default.Settings, "Settings") }
                 },
             )
         },
@@ -318,7 +318,7 @@ private fun RecentRow(items: List<RecentItem>, onOpen: (String) -> Unit, onOpenL
                 when (item) {
                     is RecentItem.Loop -> {
                         val l = item.row.loop
-                        val rate = LOOP_RATES.firstOrNull { it.first.name == l.lastRate }?.second
+                        val rate = Speed.fromKey(l.lastRate)?.label
                         RecentCard(
                             thumbnailUrl = item.row.thumbnailUrl,
                             icon = Icons.Default.Loop,
