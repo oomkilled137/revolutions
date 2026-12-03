@@ -1,5 +1,6 @@
 package dev.revolutions.ui
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import dev.revolutions.data.Elements
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -153,6 +154,14 @@ private fun TricksTab(
     LaunchedEffect(view, tour?.step) { if (view == TricksView.Elements) tour?.complete(TutorialStep.ElementsView) }
     var onlyFav by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    val videoList = rememberLazyListState()
+    // The tour's video steps point at the first video, so it has to be there: a tour started
+    // from Settings can find the library on Elements, filtered, or scrolled down.
+    LaunchedEffect(tour?.step) {
+        val step = tour?.step
+        if (step == TutorialStep.OpenVideo) { view = TricksView.Videos; onlyFav = false; query = "" }
+        if (step == TutorialStep.OpenVideo || step == TutorialStep.LongPress) videoList.scrollToItem(0)
+    }
     var changingTrick by remember { mutableStateOf<VideoEntity?>(null) }
     val videos by remember(query, onlyFav) { repo.videos(null, query, onlyFav) }.collectAsState(initial = null)
 
@@ -238,7 +247,7 @@ private fun TricksTab(
                     },
                 )
             } else {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), state = videoList) {
                     if (showRecent) item(key = "recent") { RecentRow(recent, onOpen, onOpenLoop) }
                     itemsIndexed(list.orEmpty(), key = { _, v -> v.id }) { i, v ->
                         VideoRow(
