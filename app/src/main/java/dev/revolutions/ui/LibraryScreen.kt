@@ -301,6 +301,13 @@ internal fun VideoRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     val tutorial = LocalTutorial.current
+    // The long-press step moves on once the menu closes (picked or dismissed), so the next step
+    // doesn't appear under an open menu that would swallow the next tap.
+    var menuWasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(menu) {
+        if (menu) menuWasOpen = true
+        else if (menuWasOpen) { menuWasOpen = false; tutorial?.complete(TutorialStep.LongPress) }
+    }
     // In a channel view, videos kept out of Tricks are dimmed but still openable.
     val outOfTricks = showTricksState && !v.inTricks
     Box(modifier) {
@@ -312,7 +319,7 @@ internal fun VideoRow(
             note = if (outOfTricks) "Not in Tricks" else null,
             dim = outOfTricks,
             onClick = onOpen,
-            onLongClick = { menu = true; tutorial?.complete(TutorialStep.LongPress) },
+            onLongClick = { menu = true },
         ) {
             if (v.favorite) {
                 Icon(Icons.Default.Star, "Favorite", Modifier.padding(end = 12.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)

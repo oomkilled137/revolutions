@@ -113,6 +113,7 @@ fun HideElementsChip(modifier: Modifier = Modifier) {
 fun ElementList(summary: List<ElementSummary>, hidden: Set<String>, onOpen: (String) -> Unit, header: @Composable () -> Unit = {}) {
     // The tour points at the first type (Triangle), to open it.
     val firstType = summary.firstOrNull { Elements.members(it.element.key).isNotEmpty() }?.element?.key
+    val tour = LocalTutorial.current
     LazyColumn(Modifier.fillMaxSize()) {
         item(key = "header") { header() }
         Elements.Kind.entries.forEach { kind ->
@@ -127,7 +128,11 @@ fun ElementList(summary: List<ElementSummary>, hidden: Set<String>, onOpen: (Str
                     subtitle = s.counts,
                     note = if (isHidden) "Hidden from the lists" else null,
                     dim = isHidden,
-                    onClick = { onOpen(s.element.key) },
+                    onClick = {
+                        // Moves on at the tap, not once the type's page has loaded.
+                        if (Elements.members(s.element.key).isNotEmpty()) tour?.complete(TutorialStep.OpenElementType)
+                        onOpen(s.element.key)
+                    },
                     modifier = if (s.element.key == firstType) Modifier.tutorialTarget(TutorialStep.OpenElementType, whole = true) else Modifier,
                 )
             }
