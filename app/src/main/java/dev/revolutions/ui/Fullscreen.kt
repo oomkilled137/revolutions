@@ -108,7 +108,7 @@ fun FullscreenControls(
     // The time alone; during Revolution the A and B panels show the loop's ends.
     val timeText = if (ctrl.frameMode) fmtFine(now) else fmt(now)
     val time = @Composable { mod: Modifier -> Text(timeText, style = MaterialTheme.typography.labelMedium, modifier = mod) }
-    val inlineEnds = ctrl.step == RevolutionStep.SetB || ctrl.step == RevolutionStep.Speed
+    val inlineEnds = ctrl.step == RevolutionStep.SetB || ctrl.step == RevolutionStep.Speed || ctrl.step == RevolutionStep.Looping
 
     Column(modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -121,16 +121,17 @@ fun FullscreenControls(
                 modifier = Modifier.weight(1f),
             )
             if (wide) time(Modifier.padding(horizontal = 6.dp))
-            // Landscape, while setting B or the speed: the panels join this row, keeping the bar
-            // to one line so the step's button under the centre play button stays clear of it.
+            // Landscape, from setting B on: the panels join this row, keeping the bar to one line
+            // so the step's button under the centre play button (Set B, Stop) stays clear of it.
             if (wide && inlineEnds) {
                 LoopEnd("A", ctrl.a, ctrl::nudgeA)
-                if (ctrl.step == RevolutionStep.Speed) {
+                if (ctrl.step != RevolutionStep.SetB) {
                     Spacer(Modifier.width(8.dp))
                     LoopEnd("B", ctrl.b, ctrl::nudgeB)
                 }
             }
             if (ctrl.step == RevolutionStep.Looping) {
+                Spacer(Modifier.width(8.dp))
                 OutlinedIconButton(onClick = onSave) { Icon(Icons.Default.BookmarkAdd, "Save loop") }
             }
             if (wide) extra()
@@ -143,8 +144,9 @@ fun FullscreenControls(
 /**
  * The Revolution steps' row in the bar, the same shape in every step so nothing jumps as the
  * loop is set up: A's panel centred in the left half, B's in the right half (each once it's
- * set), and Stop between them while looping. The step's own button (Set A, Set B) and its
- * Cancel or Back are on the video, under the play button (see [RevolutionAction]).
+ * set). The step's own button (Set A, Set B, Stop) and its Cancel or Back are on the video,
+ * under the play button (see [RevolutionAction]). In landscape the panels join the seek bar's
+ * row instead.
  */
 @Composable
 private fun RevolutionRow(ctrl: LoopController) {
@@ -154,11 +156,6 @@ private fun RevolutionRow(ctrl: LoopController) {
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             LoopEnd("A", ctrl.a, ctrl::nudgeA)
-        }
-        if (looping) FilledTonalButton(onClick = ctrl::stop, contentPadding = PaddingValues(horizontal = 14.dp)) {
-            Icon(Icons.Default.Stop, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("Stop")
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (step == RevolutionStep.Speed || looping) LoopEnd("B", ctrl.b, ctrl::nudgeB)
@@ -193,7 +190,21 @@ fun RevolutionAction(ctrl: LoopController) {
         )
         // The speed picker opens by itself (and from the speed button if closed).
         RevolutionStep.Speed -> secondary("Back", ctrl::back)
-        RevolutionStep.Looping -> Unit
+        // Stop takes the same spot too, so the flow's one button goes Revolution, A, B, Stop.
+        RevolutionStep.Looping -> BesideCentre({ StopButton(onClick = ctrl::stop) })
+    }
+}
+
+/** Ends the loop (and puts back the speed from before it). */
+@Composable
+private fun StopButton(onClick: () -> Unit) {
+    Button(
+        onClick = onClick, modifier = Modifier.tutorialTarget(TutorialStep.Looping).widthIn(min = 160.dp).heightIn(min = 52.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 20.dp),
+    ) {
+        Icon(Icons.Default.Stop, null, Modifier.size(24.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Stop", style = MaterialTheme.typography.titleMedium)
     }
 }
 

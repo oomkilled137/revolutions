@@ -256,7 +256,7 @@ fun PlayerScreen(
                     context.getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_ROTATION_LOCKED, rotationLocked) }
                 },
                 onBack = onBack,
-                stepAction = if (ctrl.step == RevolutionStep.Looping) null else { { RevolutionAction(ctrl) } },
+                stepAction = { RevolutionAction(ctrl) },
                 playInBar = playInBar,
                 // While setting up a loop the play button stays, to pause and step to the spot.
                 holdCenter = tourStep != null || ctrl.step == RevolutionStep.SetA || ctrl.step == RevolutionStep.SetB ||

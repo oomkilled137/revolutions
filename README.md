@@ -12,13 +12,14 @@ See [docs/SPEC.md](docs/SPEC.md) for the spec, data model and phased plan.
   <img src="docs/screenshots/channels.jpg" width="160" alt="Channels: a grid of channel cards">
   <img src="docs/screenshots/player-vertical.jpg" width="160" alt="A vertical video, with play and the Revolution button in the middle">
   <img src="docs/screenshots/more-videos.jpg" width="160" alt="The bar pulled up: saved loops and more videos of the same trick">
+  <img src="docs/screenshots/looping-vertical.jpg" width="160" alt="Looping a vertical video, with Stop under play and the A and B panels under the seek bar">
 </p>
 <p>
   <img src="docs/screenshots/player.jpg" width="410" alt="A horizontal video in landscape, with the Revolution button under play">
   <img src="docs/screenshots/revolution-set-b.jpg" width="410" alt="Setting B, with A's time and nudges in the bar">
 </p>
 <p>
-  <img src="docs/screenshots/looping.jpg" width="410" alt="Looping between A and B at 0.5×, with Stop and Save">
+  <img src="docs/screenshots/looping.jpg" width="410" alt="Looping between A and B at 0.5×, with Stop under play and A, B and Save beside the seek bar">
   <img src="docs/screenshots/speed.jpg" width="410" alt="The speed picker, from frame by frame to 1×">
 </p>
 <p>
@@ -58,7 +59,7 @@ GitHub Actions (`.github/workflows/android.yml`) builds the debug APK on every p
 - **Data:** Room, in `yoyo.db` on the device only: `channels`, `videos` (including resume position and manual trick), `segments` (chapters and saved loops), and `trick_aliases` (trick renames and merges). Schemas are exported to `app/schemas/`. Descriptions are parsed for chapters at sync time and never stored; list thumbnails use the 320×180 `mqdefault` size. `segments.elementId` is reserved for a future central trick database (#7).
 
 ## Player controls
-- **Revolution:** the button under the centre play button (with the app's yoyo icon) starts a guided loop, and becomes each step's button in the same spot: **Set A** at the current time, play on and **Set B**, with **Cancel** or **Back** to its right. Then the speed: the default from Settings starts the loop straight away; with "Ask each time" the video pauses on A and the speed picker opens (the speed button reopens it if closed). While setting up, nothing hides, and the bar stays for seeking. A's panel (and B's) nudge either end by 0.5 s. While looping, **Save** (an icon) sits beside the seek bar, and under it A and B each have their own panel centred in their half of the bar, with **Stop** between them. **Save** stores the loop with a name; saving a loop you're already practising offers **Update** or **Save as new**.
+- **Revolution:** the button under the centre play button (with the app's yoyo icon) starts a guided loop, and becomes each step's button in the same spot: **Set A** at the current time, play on and **Set B**, then **Stop** while it loops, with **Cancel** or **Back** to its right. Then the speed: the default from Settings starts the loop straight away; with "Ask each time" the video pauses on A and the speed picker opens (closing it without picking cancels Revolution). While setting up, nothing hides, and the bar stays for seeking. A's panel (and B's) nudge either end by 0.5 s. While looping, **Save** (an icon) sits beside the seek bar, and under it A and B each have their own panel centred in their half of the bar. **Save** stores the loop with a name; saving a loop you're already practising offers **Update** or **Save as new**.
 - **Speed:** the speed button in the screen's top right corner (e.g. "0.5×", shown whenever the controls are) opens a picker: **Frame by frame**, 0.25×, 0.5×, 0.75× or 1×. It's always there, looping or not. Stopping (or cancelling) Revolution puts back the speed from before it started, even if it was changed while looping.
 - **Frame by frame** is the slowest speed. YouTube stays paused and the app moves it one frame (1/30 s; YouTube doesn't report the frame rate) each second while "playing". In a loop, going past B goes back to A.
 - **Frame buttons:** whenever the video is paused, "−10 frames" and "+10 frames" sit either side of the centre play/pause button. Settings sets the step (1, 5, 10, 15 or 30 frames).
