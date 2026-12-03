@@ -12,13 +12,14 @@ See [docs/SPEC.md](docs/SPEC.md) for the spec, data model and phased plan.
   <img src="docs/screenshots/channels.jpg" width="160" alt="Channels: a grid of channel cards">
   <img src="docs/screenshots/player-vertical.jpg" width="160" alt="A vertical video, with play and the Revolution button in the middle">
   <img src="docs/screenshots/more-videos.jpg" width="160" alt="The bar pulled up: saved loops and more videos of the same trick">
+  <img src="docs/screenshots/looping-vertical.jpg" width="160" alt="Looping a vertical video, with Stop under play and the A and B panels under the seek bar">
 </p>
 <p>
   <img src="docs/screenshots/player.jpg" width="410" alt="A horizontal video in landscape, with the Revolution button under play">
   <img src="docs/screenshots/revolution-set-b.jpg" width="410" alt="Setting B, with A's time and nudges in the bar">
 </p>
 <p>
-  <img src="docs/screenshots/looping.jpg" width="410" alt="Looping between A and B at 0.5×, with Stop and Save">
+  <img src="docs/screenshots/looping.jpg" width="410" alt="Looping between A and B at 0.5×, with Stop under play and A, B and Save beside the seek bar">
   <img src="docs/screenshots/speed.jpg" width="410" alt="The speed picker, from frame by frame to 1×">
 </p>
 <p>
