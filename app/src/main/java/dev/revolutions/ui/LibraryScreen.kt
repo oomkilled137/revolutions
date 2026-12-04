@@ -26,10 +26,12 @@ import coil3.compose.AsyncImage
 import dev.revolutions.data.Classifier
 import dev.revolutions.data.RecentItem
 import dev.revolutions.data.Repository
+import dev.revolutions.data.Search
 import dev.revolutions.data.SyncStatus
 import dev.revolutions.data.TrickIndex
 import dev.revolutions.data.VideoEntity
 import dev.revolutions.data.VideoWithChannel
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 private enum class HomeTab(val label: String, val icon: ImageVector) {
@@ -52,6 +54,7 @@ fun HomeScreen(
     onOpenElement: (key: String) -> Unit,
     onOpenChannel: (channelId: String) -> Unit,
     onSources: () -> Unit,
+    onHistory: () -> Unit,
     onSettings: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Tricks) }
@@ -93,6 +96,7 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text(tab.label) },
                 actions = {
+                    IconButton(onClick = onHistory) { Icon(Icons.Default.History, "History") }
                     IconButton(onClick = onSettings, modifier = Modifier.tutorialTarget(TutorialStep.Settings)) { Icon(Icons.Default.Settings, "Settings") }
                 },
             )
@@ -155,6 +159,7 @@ private fun TricksTab(
     var onlyFav by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val videoList = rememberLazyListState()
+    val trickList = rememberLazyListState()
     // The tour's video steps point at the first video, so it has to be there: a tour started
     // from Settings can find the library on Elements, filtered, or scrolled down.
     LaunchedEffect(tour?.step) {
@@ -164,6 +169,14 @@ private fun TricksTab(
     }
     var changingTrick by remember { mutableStateOf<VideoEntity?>(null) }
     val videos by remember(query, onlyFav) { repo.videos(null, query, onlyFav) }.collectAsState(initial = null)
+    // A new search starts at the top: lists keep the first visible row in view as they change,
+    // which would leave a better match (moved above it) scrolled out of sight.
+    LaunchedEffect(query) { videoList.scrollToItem(0); trickList.scrollToItem(0) }
+    // A search also looks outside Tricks, so a video the classifier left out (e.g. a contest
+    // entry that's really one trick) can still be found by name.
+    val others by remember(query, onlyFav) {
+        if (query.isBlank()) flowOf(emptyList()) else repo.outOfTricks(query, onlyFav)
+    }.collectAsState(initial = emptyList())
 
     changingTrick?.let { v ->
         val channelTitle = channels.firstOrNull { it.id == v.channelId }?.title.orEmpty()
@@ -205,14 +218,14 @@ private fun TricksTab(
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
         val els = elements
         if (view == TricksView.Elements) {
-            val q = query.trim()
+            val search = Search(query)
             val summary = if (idx == null || els == null) emptyList()
                 else els.summary(idx).filter { s ->
                     // Types and untyped elements; a search for "beefhook" finds Hook.
-                    s.element.type == null && (q.isEmpty() || (listOf(s.element) + Elements.descendants(s.element.key)).any { it.name.contains(q, ignoreCase = true) })
+                    s.element.type == null && (search.isEmpty || (listOf(s.element) + Elements.descendants(s.element.key)).any { search.matches(it.name) })
                 }
             if (idx != null && els != null && summary.isEmpty()) EmptyState(
-                if (q.isNotEmpty()) "No element matches \"$query\"."
+                if (!search.isEmpty) "No element matches \"$query\"."
                 else "No elements found yet. They're picked out of titles and descriptions as channels import.",
             )
             else ElementList(summary, hidden, onOpenElement)
@@ -221,7 +234,7 @@ private fun TricksTab(
             when {
                 tricks != null && tricks.isEmpty() && query.isNotBlank() -> EmptyState("No trick matches \"$query\".")
                 tricks != null && tricks.isEmpty() && onlyFav -> EmptyState("No favorites yet. Tap a video's star to add one.")
-                else -> LazyColumn(Modifier.fillMaxSize()) {
+                else -> LazyColumn(Modifier.fillMaxSize(), state = trickList) {
                     if (showRecent) item(key = "recent") { RecentRow(recent, onOpen, onOpenLoop) }
                     items(tricks.orEmpty(), key = { it.key }) { g -> TrickRow(g) { onOpenTrick(g.key) } }
                     if (idx != null && idx.unmatched.isNotEmpty() && query.isBlank() && !onlyFav) item(key = "unmatched") {
@@ -236,7 +249,8 @@ private fun TricksTab(
             }
         } else {
             val list = videos?.filterNot { els?.hides(it.id, hidden) == true }
-            if (list != null && list.isEmpty()) {
+            val extra = others.filterNot { els?.hides(it.id, hidden) == true }
+            if (list != null && list.isEmpty() && extra.isEmpty()) {
                 EmptyState(
                     when {
                         status.running -> "Importing videos. They'll appear here as they arrive."
@@ -261,6 +275,27 @@ private fun TricksTab(
                             subtitle = idx?.trickOf(v.id)?.name,
                             onChangeTrick = { changingTrick = v },
                         )
+                    }
+                    if (extra.isNotEmpty()) {
+                        item(key = "out-of-tricks") {
+                            SectionHeader("Unclassified")
+                            Text(
+                                "Matches that weren't sorted into Tricks. Long-press one to add it.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = Dimens.screen).padding(bottom = 8.dp),
+                            )
+                        }
+                        items(extra, key = { "other-${it.id}" }) { v ->
+                            VideoRow(
+                                v,
+                                showTricksState = true,
+                                onOpen = { onOpen(v.id) },
+                                onFavorite = { scope.launch { repo.toggleFavorite(v.id) } },
+                                onSetInTricks = { inTricks -> scope.launch { repo.setInTricks(v.id, inTricks) } },
+                                subtitle = channels.firstOrNull { it.id == v.channelId }?.title,
+                                accentSubtitle = false,
+                            )
+                        }
                     }
                 }
             }
@@ -317,16 +352,16 @@ internal fun VideoRow(
         if (menu) menuWasOpen = true
         else if (menuWasOpen) { menuWasOpen = false; tutorial?.complete(TutorialStep.LongPress) }
     }
-    // In a channel view, videos kept out of Tricks are dimmed but still openable.
-    val outOfTricks = showTricksState && !v.inTricks
+    // Videos outside Tricks are labelled, not dimmed, so they still look tappable: many are
+    // tricks the classifier couldn't tell from the title (e.g. a contest entry).
+    val unclassified = showTricksState && !v.inTricks
     Box(modifier) {
         MediaRow(
             thumbnailUrl = v.thumbnailUrl,
             title = v.title,
             subtitle = subtitle,
             accentSubtitle = accentSubtitle,
-            note = if (outOfTricks) "Not in Tricks" else null,
-            dim = outOfTricks,
+            note = if (unclassified) "Unclassified" else null,
             onClick = onOpen,
             onLongClick = { menu = true },
         ) {

@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -167,6 +168,9 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
     LaunchedEffect(channels) { if (channels != null && channel == null) onBack() }
     val index by repo.trickIndex.collectAsState(initial = null)
     var query by rememberSaveable { mutableStateOf("") }
+    // A new search starts at the top, so the best match isn't left above the first visible row.
+    val list = rememberLazyListState()
+    LaunchedEffect(query) { list.scrollToItem(0) }
     var onlyFav by rememberSaveable { mutableStateOf(false) }
     var onlyTutorials by rememberSaveable { mutableStateOf(false) }
     var changing by remember { mutableStateOf<VideoEntity?>(null) }
@@ -217,7 +221,7 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
                     },
                 )
             } else {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), state = list) {
                     items(shown.orEmpty(), key = { it.id }) { v ->
                         VideoRow(
                             v,

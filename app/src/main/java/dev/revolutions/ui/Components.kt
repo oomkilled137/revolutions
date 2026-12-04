@@ -86,7 +86,7 @@ fun MediaRow(
     modifier: Modifier = Modifier,
     /** Shows the second line in the accent colour (a video's trick). */
     accentSubtitle: Boolean = false,
-    /** A third, small line (e.g. "Not in Tricks"). */
+    /** A third, small line (e.g. "Unclassified"). */
     note: String? = null,
     dim: Boolean = false,
     /** Opens the row's options; rows keep their actions behind a long-press to stay uncluttered. */

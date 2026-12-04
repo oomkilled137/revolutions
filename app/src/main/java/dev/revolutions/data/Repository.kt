@@ -69,7 +69,17 @@ class Repository(
 
     val channels = dao.channels()
     val channelSummaries = dao.channelSummaries()
-    fun videos(channelId: String?, q: String, onlyFav: Boolean) = dao.videos(channelId, q, onlyFav)
+    /** A channel's videos, or every video in Tricks; [q] searches titles by keyword ([Search]). */
+    fun videos(channelId: String?, q: String, onlyFav: Boolean): Flow<List<VideoEntity>> {
+        val search = Search(q)
+        return dao.videos(channelId, search.longestWord, onlyFav).map { search.filter(it) { v -> v.title } }.flowOn(Dispatchers.Default)
+    }
+
+    /** What a search of Tricks would miss: matching videos not classified as tutorials. */
+    fun outOfTricks(q: String, onlyFav: Boolean): Flow<List<VideoEntity>> {
+        val search = Search(q)
+        return dao.outOfTricks(search.longestWord, onlyFav).map { search.filter(it) { v -> v.title } }.flowOn(Dispatchers.Default)
+    }
     fun segments(videoId: String) = dao.segments(videoId)
     suspend fun video(id: String) = dao.video(id)
     suspend fun toggleFavorite(id: String) = dao.toggleFavorite(id)
@@ -152,6 +162,29 @@ class Repository(
         scope.launch { dao.setResume(id, resume, System.currentTimeMillis()) }
     }
 
+    /**
+     * Videos the user has watched, most recent first. A video counts once it has loaded in the
+     * player; [rememberPosition] stamps it on leaving. Stored on the device only.
+     */
+    val history = dao.history()
+
+    /** Takes one video out of the history; returns a function that puts it back. */
+    suspend fun removeFromHistory(id: String): suspend () -> Unit {
+        val at = dao.video(id)?.lastPlayedAt
+        dao.setLastPlayed(id, null)
+        return { if (at != null) dao.setLastPlayed(id, at) }
+    }
+
+    /**
+     * Empties the history (resume points stay, so videos still pick up where they were left).
+     * Returns a function that undoes it.
+     */
+    suspend fun clearHistory(): suspend () -> Unit {
+        val previous = dao.playedAt()
+        dao.clearHistory()
+        return { dao.setPlayedAt(previous) }
+    }
+
     /** Move a video into or out of the Tricks view. Pass null to go back to the automatic choice. */
     suspend fun setInTricks(id: String, inTricks: Boolean?) = dao.setUserKind(
         id, inTricks?.let { if (it) Classifier.TUTORIAL else Classifier.OTHER },
@@ -201,6 +234,15 @@ class Repository(
         if (ids.isEmpty()) return emptyList()
         val byId = api.channels(id = ids.joinToString(","), key = key).items.associateBy { it.id }
         return ids.mapNotNull(byId::get) // keep YouTube's relevance order
+    }
+
+    /**
+     * A found channel's newest uploads, so the user can check it's the right one before adding
+     * it. One page of its uploads playlist: 1 unit. Nothing is stored.
+     */
+    suspend fun newestUploads(item: ChannelItem, count: Int = 3): List<PlaylistItem> {
+        requireKey()
+        return api.playlistItems(item.contentDetails.relatedPlaylists.uploads, maxResults = count, key = key).items
     }
 
     /** Stores a channel found by [findChannels] as user-added and starts importing it. */

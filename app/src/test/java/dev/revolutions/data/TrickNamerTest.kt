@@ -44,6 +44,30 @@ class TrickNamerTest {
         assertEquals("Upside Down Triangle", name("Mike Marshall - Upside Down Triangle Tutorial")?.name)
     }
 
+    /** Bracketed taglines and series tags are split off like dashed ones. */
+    @Test fun bracketsAreSeparators() {
+        val rewind = "Yo-Yo Store REWIND (English Channel)"
+        mapOf(
+            "[Popular & Important!] Tension Hook [REWIND Yo-Yo Trick Tutorial] #yoyo #tutorial #yoyotricks" to "Tension Hook",
+            "[Super Mysterious] Corkscrew [REWIND Yo-Yo Trick Tutorial] #yoyo #yoyotricks #tutorial" to "Corkscrew",
+            "[Pro Trick] Ghost Bind (Aerial Bind) [REWIND Yo-Yo Trick Tutorial] #yoyo #yoyotricks" to "Ghost Bind Aerial Bind",
+            "[1 MIN TUTORIAL] How to do Split Bottom Mount [REWIND Essential Yo-Yo Tricks] #yoyo #yoyotricks" to "Split Bottom Mount",
+            "How to do a Gunslinger [REWIND Essential Yo-Yo Tricks] #yoyo #yoyotricks" to "Gunslinger",
+        ).forEach { (title, expected) -> assertEquals(title, expected, name(title, rewind)?.name) }
+
+        val yyr = "Yoyorecreation"
+        mapOf(
+            "【YYR 1A TRICK TUTORIAL】Slap Slack" to "Slap Slack",
+            "【IN-DEPTH】Laceration Tower【YYR TUTORIAL】" to "Laceration Tower",
+            "【YYR 1A TRICK TUTORIAL】ZJ" to "ZJ",
+            "【YYR 1A TRICK TUTORIAL】ポゴ" to "ポゴ",
+            "【YYR 3A TRICK TUTORIAL】キンクトライアングル（スイッチバック&ウィップ）" to "キンクトライアングル スイッチバック&ウィップ",
+        ).forEach { (title, expected) -> assertEquals(title, expected, name(title, yyr)?.name) }
+
+        // "YoYo Tutorial" isn't a credit, so a generic combo stays unmatched.
+        assertNull(name("[YoYo Tutorial] Slack Combo", "Junyi Lin"))
+    }
+
     @Test fun whoATutorialIsForIsNotTheTrick() {
         assertEquals("Tsunami Bomb", name("Tsunami Bomb - Tutorial for Average Throwers Club")?.name)
         assertEquals("Kamikaze", name("Kamikaze - yoyo lesson by Jake")?.name)
