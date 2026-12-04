@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
@@ -177,6 +178,15 @@ fun PlayerScreen(
         onDispose { hostView.keepScreenOn = false }
     }
 
+    // The YouTube app handles these links if it's installed; otherwise the browser. It picks up
+    // at the current time; ours pauses so the two don't play over each other.
+    val openInYouTube = {
+        ctrl.player?.pause()
+        val t = ctrl.time.toInt()
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://www.youtube.com/watch?v=$videoId&t=${t}s".toUri())) }
+        Unit
+    }
+
     val overflowMenu = @Composable {
         PlayerMenu(
             hideOverlay,
@@ -243,6 +253,7 @@ fun PlayerScreen(
                     }
                 },
                 menu = overflowMenu,
+                onOpenInYouTube = openInYouTube,
                 sections = sections,
                 // Controls hide while playing, like a normal player. Not while paused (the user is
                 // working the controls, e.g. stepping frames), not while setting A, B or the speed
@@ -275,11 +286,7 @@ fun PlayerScreen(
         ctrl.error?.let { e ->
             PlaybackError(
                 e,
-                onOpenInYouTube = {
-                    // The YouTube app handles these links if it's installed; otherwise the browser.
-                    val t = ctrl.time.toInt()
-                    context.startActivity(Intent(Intent.ACTION_VIEW, "https://www.youtube.com/watch?v=$videoId&t=${t}s".toUri()))
-                },
+                onOpenInYouTube = openInYouTube,
                 onRetry = { ctrl.error = null; ctrl.player?.loadVideo(videoId, ctrl.time) },
             )
         }
@@ -451,6 +458,8 @@ private fun SheetPlayer(
     aspect: Float,
     controls: @Composable ColumnScope.() -> Unit,
     menu: @Composable () -> Unit,
+    /** Hands the video to the YouTube app at the current time, from a chip under the title. */
+    onOpenInYouTube: () -> Unit,
     /** The list of loops; the callback runs after one is picked. */
     sections: @Composable (Modifier, () -> Unit) -> Unit,
     /** Hide the controls after a few idle seconds (while playing). */
@@ -571,6 +580,12 @@ private fun SheetPlayer(
                                 modifier = Modifier.weight(1f))
                             menu()
                         }
+                        AssistChip(
+                            onClick = onOpenInYouTube,
+                            label = { Text("Open in YouTube") },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(AssistChipDefaults.IconSize)) },
+                            modifier = Modifier.padding(start = 16.dp),
+                        )
                         // Picking a loop closes the sheet so the video is in view.
                         sections(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                             scope.launch { sheet.bottomSheetState.partialExpand() }

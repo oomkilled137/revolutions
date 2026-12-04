@@ -54,4 +54,4 @@ GitHub Actions (`.github/workflows/android.yml`) builds the debug APK on every p
 - **Menu:** "Mirror video (left-handed)" and "Hide YouTube overlay".
 - **Resume:** videos pick up where you left off ("Start over" to go back to the beginning). The library's "Pick up where you left off" row reopens recent loops at their last speed.
 - **History:** the clock button in the library's top bar lists every video you've watched, most recent first, under a heading per day, with where you stopped. Long-press a video to take it off the list; the button at the top clears it all (both can be undone). It's kept on the phone only, in `videos.lastPlayedAt`.
-- If YouTube won't play a video in the app, **Open in YouTube** hands it to the YouTube app.
+- **Open in YouTube**, under the title when the bar is pulled up, hands the video to the YouTube app at the current time and pauses it here. It's also offered if YouTube won't play a video in the app.
