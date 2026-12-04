@@ -21,7 +21,7 @@ As of 2026-12-02 the app builds, installs and plays on a Galaxy S26. "Built" mea
 
 | ID | Requirement | Priority | Status |
 | --- | --- | --- | --- |
-| F1 | Add channels from the Sources screen: tick a built-in, search YouTube by name (100 units, on submit only), or paste a link, @handle or channel ID (1 unit). Saved only on that device | Must | Built |
+| F1 | Add channels from the Sources screen: tick a built-in, search YouTube by name (100 units, on submit only), or paste a link, @handle or channel ID (1 unit). Tap a result to check it's the right channel: its 3 newest uploads (1 unit, on request) or the channel in the YouTube app (no units). Saved only on that device | Must | Built |
 | F2 | Sync uploads incrementally, stopping at the first video already stored. A channel's first import is resumable: it saves its page token, so it continues after the app is closed. Runs at app level, not tied to a screen | Must | Built |
 | F3 | Library: search titles by keyword (every word, in any order; titles with the exact phrase first, `data/Search.kt`) and favorites. A search of Tricks also lists matching videos outside it, under Unclassified. Video rows have no buttons: long-press one for its options (favorite, change trick, add to or remove from Tricks); favorites show a small star. Two tabs in a bottom bar: Tricks (tutorials from every channel) and Channels (a grid of channel cards; each opens a page with just that channel's videos, non-tutorials labelled Unclassified (not dimmed, so they still look tappable), with Favorites and Tutorials-only filters) | Must | Built |
 | F4 | Play videos in YouTube's embedded player, with the app's own play/pause and seek bar below it | Must | Built |

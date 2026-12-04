@@ -236,6 +236,15 @@ class Repository(
         return ids.mapNotNull(byId::get) // keep YouTube's relevance order
     }
 
+    /**
+     * A found channel's newest uploads, so the user can check it's the right one before adding
+     * it. One page of its uploads playlist: 1 unit. Nothing is stored.
+     */
+    suspend fun newestUploads(item: ChannelItem, count: Int = 3): List<PlaylistItem> {
+        requireKey()
+        return api.playlistItems(item.contentDetails.relatedPlaylists.uploads, maxResults = count, key = key).items
+    }
+
     /** Stores a channel found by [findChannels] as user-added and starts importing it. */
     suspend fun addFound(item: ChannelItem) {
         if (!dao.hasChannel(item.id)) dao.upsertChannel(item.toEntity())
