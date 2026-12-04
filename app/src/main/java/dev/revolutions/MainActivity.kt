@@ -23,6 +23,7 @@ import dev.revolutions.data.Repository
 import dev.revolutions.data.YouTubeApi
 import dev.revolutions.data.YoyoDb
 import dev.revolutions.ui.ChannelScreen
+import dev.revolutions.ui.HistoryScreen
 import dev.revolutions.ui.HomeScreen
 import dev.revolutions.ui.LocalSettings
 import dev.revolutions.ui.LocalTutorial
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
                             onOpenElement = { key -> nav.navigate("element/$key") },
                             onOpenChannel = { id -> nav.navigate("channel/$id") },
                             onSources = { nav.navigate("sources") },
+                            onHistory = { nav.navigate("history") },
                             onSettings = { nav.navigate("settings") },
                         )
                     }
@@ -123,6 +125,9 @@ class MainActivity : ComponentActivity() {
                             onOpen = { nav.navigate("player/$it") },
                             onBack = { nav.popBackStack() },
                         )
+                    }
+                    composable("history") {
+                        HistoryScreen(repo, onOpen = { nav.navigate("player/$it") }, onBack = { nav.popBackStack() })
                     }
                     composable("sources") {
                         SourcesScreen(repo, onBack = { nav.popBackStack() })

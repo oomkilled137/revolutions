@@ -53,4 +53,5 @@ GitHub Actions (`.github/workflows/android.yml`) builds the debug APK on every p
 - **Tapping the video** brings the controls back: the bar, play/pause in the middle of the screen (with Revolution under it), back in the top left corner and speed in the top right. A second tap beside them hides them all.
 - **Menu:** "Mirror video (left-handed)" and "Hide YouTube overlay".
 - **Resume:** videos pick up where you left off ("Start over" to go back to the beginning). The library's "Pick up where you left off" row reopens recent loops at their last speed.
+- **History:** the clock button in the library's top bar lists every video you've watched, most recent first, under a heading per day, with where you stopped. Long-press a video to take it off the list; the button at the top clears it all (both can be undone). It's kept on the phone only, in `videos.lastPlayedAt`.
 - If YouTube won't play a video in the app, **Open in YouTube** hands it to the YouTube app.

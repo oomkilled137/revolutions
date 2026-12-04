@@ -114,6 +114,9 @@ data class VideoElement(
 /** A video with its channel's name, for grouping by trick. */
 data class VideoWithChannel(@Embedded val video: VideoEntity, val channelTitle: String)
 
+/** When a video was last watched; kept to undo clearing the history. */
+data class PlayedAt(val id: String, val lastPlayedAt: Long)
+
 /** A saved loop for the recent list. [at] is when it was last used (or saved). */
 data class RecentLoopRow(
     @Embedded val loop: SegmentEntity,
@@ -230,6 +233,17 @@ interface YoyoDao {
            ORDER BY v.lastPlayedAt DESC LIMIT :limit"""
     )
     fun continueVideos(limit: Int): Flow<List<ContinueRow>>
+    /** Every video the user has watched, most recently watched first. */
+    @Query(
+        """SELECT v.*, c.title AS channelTitle FROM videos v JOIN channels c ON c.id = v.channelId
+           WHERE v.lastPlayedAt IS NOT NULL ORDER BY v.lastPlayedAt DESC"""
+    )
+    fun history(): Flow<List<VideoWithChannel>>
+    @Query("UPDATE videos SET lastPlayedAt = :at WHERE id = :id") suspend fun setLastPlayed(id: String, at: Long?)
+    @Query("UPDATE videos SET lastPlayedAt = NULL") suspend fun clearHistory()
+    @Query("SELECT id, lastPlayedAt FROM videos WHERE lastPlayedAt IS NOT NULL") suspend fun playedAt(): List<PlayedAt>
+    /** Partial update of `lastPlayedAt` only; runs as one transaction. */
+    @Update(entity = VideoEntity::class) suspend fun setPlayedAt(rows: List<PlayedAt>)
     @Query("SELECT * FROM video_elements") fun videoElements(): Flow<List<VideoElement>>
     @Query("SELECT * FROM video_elements WHERE videoId = :videoId ORDER BY sec") fun elementsOf(videoId: String): Flow<List<VideoElement>>
     @Insert suspend fun insertElements(e: List<VideoElement>)

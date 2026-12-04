@@ -152,6 +152,29 @@ class Repository(
         scope.launch { dao.setResume(id, resume, System.currentTimeMillis()) }
     }
 
+    /**
+     * Videos the user has watched, most recent first. A video counts once it has loaded in the
+     * player; [rememberPosition] stamps it on leaving. Stored on the device only.
+     */
+    val history = dao.history()
+
+    /** Takes one video out of the history; returns a function that puts it back. */
+    suspend fun removeFromHistory(id: String): suspend () -> Unit {
+        val at = dao.video(id)?.lastPlayedAt
+        dao.setLastPlayed(id, null)
+        return { if (at != null) dao.setLastPlayed(id, at) }
+    }
+
+    /**
+     * Empties the history (resume points stay, so videos still pick up where they were left).
+     * Returns a function that undoes it.
+     */
+    suspend fun clearHistory(): suspend () -> Unit {
+        val previous = dao.playedAt()
+        dao.clearHistory()
+        return { dao.setPlayedAt(previous) }
+    }
+
     /** Move a video into or out of the Tricks view. Pass null to go back to the automatic choice. */
     suspend fun setInTricks(id: String, inTricks: Boolean?) = dao.setUserKind(
         id, inTricks?.let { if (it) Classifier.TUTORIAL else Classifier.OTHER },

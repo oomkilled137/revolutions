@@ -52,6 +52,7 @@ fun HomeScreen(
     onOpenElement: (key: String) -> Unit,
     onOpenChannel: (channelId: String) -> Unit,
     onSources: () -> Unit,
+    onHistory: () -> Unit,
     onSettings: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Tricks) }
@@ -93,6 +94,7 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text(tab.label) },
                 actions = {
+                    IconButton(onClick = onHistory) { Icon(Icons.Default.History, "History") }
                     IconButton(onClick = onSettings, modifier = Modifier.tutorialTarget(TutorialStep.Settings)) { Icon(Icons.Default.Settings, "Settings") }
                 },
             )
