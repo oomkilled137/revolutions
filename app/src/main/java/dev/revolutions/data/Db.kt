@@ -180,6 +180,16 @@ interface YoyoDao {
     )
     fun videos(channelId: String?, q: String, onlyFav: Boolean): Flow<List<VideoEntity>>
 
+    /** Videos left out of Tricks (or not classified yet) whose title matches, for searches. */
+    @Query(
+        """SELECT * FROM videos
+           WHERE COALESCE(userKind, kind, '') != 'tutorial'
+             AND (:onlyFav = 0 OR favorite = 1)
+             AND title LIKE '%' || :q || '%'
+           ORDER BY publishedAt DESC"""
+    )
+    fun outOfTricks(q: String, onlyFav: Boolean): Flow<List<VideoEntity>>
+
     @Query("SELECT * FROM videos WHERE id = :id") suspend fun video(id: String): VideoEntity?
     @Query("SELECT EXISTS(SELECT 1 FROM videos WHERE id = :id)") suspend fun hasVideo(id: String): Boolean
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertVideos(v: List<VideoEntity>)

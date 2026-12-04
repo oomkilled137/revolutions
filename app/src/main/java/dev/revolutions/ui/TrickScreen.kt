@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.revolutions.data.Repository
+import dev.revolutions.data.Search
 import dev.revolutions.data.TrickGroup
 import dev.revolutions.data.TrickIndex
 import dev.revolutions.data.TrickNamer
@@ -45,13 +46,21 @@ fun StyleBadge(style: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** The tricks matching a search: by trick name or by any of its videos' titles. */
+/**
+ * The tricks matching a search ([Search]): by trick name or by any of its videos' titles.
+ * Tricks whose name has the words come first, then those found through a title.
+ */
 fun TrickIndex.filter(query: String, onlyFav: Boolean): List<TrickGroup> {
-    val q = query.trim()
-    return groups.filter { g ->
-        (!onlyFav || g.videos.any { it.video.favorite }) &&
-            (q.isEmpty() || g.name.contains(q, ignoreCase = true) || g.videos.any { it.video.title.contains(q, ignoreCase = true) })
-    }
+    val search = Search(query)
+    val shown = groups.filter { g -> !onlyFav || g.videos.any { it.video.favorite } }
+    if (search.isEmpty) return shown
+    return shown.mapNotNull { g ->
+        val rank = when {
+            search.matches(g.name) -> search.rank(g.name)
+            else -> g.videos.filter { search.matches(it.video.title) }.minOfOrNull { 2 + search.rank(it.video.title) }
+        }
+        rank?.let { g to it }
+    }.sortedBy { it.second }.map { it.first }
 }
 
 /** Every video for one trick, across channels; or the videos not matched to any trick. */

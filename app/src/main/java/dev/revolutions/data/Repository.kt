@@ -69,7 +69,17 @@ class Repository(
 
     val channels = dao.channels()
     val channelSummaries = dao.channelSummaries()
-    fun videos(channelId: String?, q: String, onlyFav: Boolean) = dao.videos(channelId, q, onlyFav)
+    /** A channel's videos, or every video in Tricks; [q] searches titles by keyword ([Search]). */
+    fun videos(channelId: String?, q: String, onlyFav: Boolean): Flow<List<VideoEntity>> {
+        val search = Search(q)
+        return dao.videos(channelId, search.longestWord, onlyFav).map { search.filter(it) { v -> v.title } }.flowOn(Dispatchers.Default)
+    }
+
+    /** What a search of Tricks would miss: matching videos not classified as tutorials. */
+    fun outOfTricks(q: String, onlyFav: Boolean): Flow<List<VideoEntity>> {
+        val search = Search(q)
+        return dao.outOfTricks(search.longestWord, onlyFav).map { search.filter(it) { v -> v.title } }.flowOn(Dispatchers.Default)
+    }
     fun segments(videoId: String) = dao.segments(videoId)
     suspend fun video(id: String) = dao.video(id)
     suspend fun toggleFavorite(id: String) = dao.toggleFavorite(id)
