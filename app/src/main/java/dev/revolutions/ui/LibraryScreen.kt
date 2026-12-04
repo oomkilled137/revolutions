@@ -159,6 +159,7 @@ private fun TricksTab(
     var onlyFav by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val videoList = rememberLazyListState()
+    val trickList = rememberLazyListState()
     // The tour's video steps point at the first video, so it has to be there: a tour started
     // from Settings can find the library on Elements, filtered, or scrolled down.
     LaunchedEffect(tour?.step) {
@@ -168,6 +169,9 @@ private fun TricksTab(
     }
     var changingTrick by remember { mutableStateOf<VideoEntity?>(null) }
     val videos by remember(query, onlyFav) { repo.videos(null, query, onlyFav) }.collectAsState(initial = null)
+    // A new search starts at the top: lists keep the first visible row in view as they change,
+    // which would leave a better match (moved above it) scrolled out of sight.
+    LaunchedEffect(query) { videoList.scrollToItem(0); trickList.scrollToItem(0) }
     // A search also looks outside Tricks, so a video the classifier left out (e.g. a contest
     // entry that's really one trick) can still be found by name.
     val others by remember(query, onlyFav) {
@@ -230,7 +234,7 @@ private fun TricksTab(
             when {
                 tricks != null && tricks.isEmpty() && query.isNotBlank() -> EmptyState("No trick matches \"$query\".")
                 tricks != null && tricks.isEmpty() && onlyFav -> EmptyState("No favorites yet. Tap a video's star to add one.")
-                else -> LazyColumn(Modifier.fillMaxSize()) {
+                else -> LazyColumn(Modifier.fillMaxSize(), state = trickList) {
                     if (showRecent) item(key = "recent") { RecentRow(recent, onOpen, onOpenLoop) }
                     items(tricks.orEmpty(), key = { it.key }) { g -> TrickRow(g) { onOpenTrick(g.key) } }
                     if (idx != null && idx.unmatched.isNotEmpty() && query.isBlank() && !onlyFav) item(key = "unmatched") {

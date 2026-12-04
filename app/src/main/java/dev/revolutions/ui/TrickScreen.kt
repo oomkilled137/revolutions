@@ -57,7 +57,7 @@ fun TrickIndex.filter(query: String, onlyFav: Boolean): List<TrickGroup> {
     return shown.mapNotNull { g ->
         val rank = when {
             search.matches(g.name) -> search.rank(g.name)
-            else -> g.videos.filter { search.matches(it.video.title) }.minOfOrNull { 2 + search.rank(it.video.title) }
+            else -> g.videos.filter { search.matches(it.video.title) }.minOfOrNull { 3 + search.rank(it.video.title) }
         }
         rank?.let { g to it }
     }.sortedBy { it.second }.map { it.first }

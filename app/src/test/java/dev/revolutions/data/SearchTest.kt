@@ -44,6 +44,14 @@ class SearchTest {
         val s = Search("  rejection   whip ")
         assertEquals("rejection whip", s.phrase)
         assertEquals("rejection", s.longestWord)
-        assertEquals(0, s.rank("1A - Rejection Whip - SLUSNY"))
+        assertEquals(1, s.rank("1A - Rejection Whip - SLUSNY"))
+        assertEquals(0, s.rank("Rejection Whip"))
+    }
+
+    @Test fun exactNameBeforeLongerOnes() {
+        assertEquals(
+            listOf("Tension Hook", "Reverse Tension Hook Combo", "Tension hook variations"),
+            Search("tension hook").filter(listOf("Reverse Tension Hook Combo", "Tension Hook", "Tension hook variations")) { it },
+        )
     }
 }

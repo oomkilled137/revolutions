@@ -22,12 +22,14 @@ object TrickNamer {
     private val teaches = Regex("""\b(tutorials?|how to|breakdown|lessons?|learn)\b|\b(building )?trick #\d+""", RegexOption.IGNORE_CASE)
     private val style = Regex("""\b([1-5])a\b|\b(offstring)\b|\b(counterweight)\b""", RegexOption.IGNORE_CASE)
     private val emoji = Regex("""[\x{1F000}-\x{1FFFF}\x{2600}-\x{27BF}]""")
-    private val separators = Regex("""\s+[-–—|:]\s+|:\s+|\s*\|\s*|\s+-\s*|\s*-\s+""")
+    /** Dashes, bars and colons, and brackets: "[Popular & Important!] Tension Hook [REWIND Tutorial]". */
+    private val separators = Regex("""\s+[-–—|:]\s+|:\s+|\s*\|\s*|\s+-\s*|\s*-\s+|\s*[\[\]【】]\s*""")
     private val noise = Regex(
         """\b(today'?s|(left|right)[- ]handed( version)?|no\.\s?\d+|learn how( to)?( do)?( the)?|yo-?yo|yoyos?|tutorials?|how to( do)?( the)?|learn( to| the)?|lessons?|tricks?|""" +
             """beginners?|intermediate|advanced|breakdown|slow[- ]?mo(tion)?|high speed|explained|""" +
-            """[1-5]a|offstring|counterweight|g2|g squared|atc|average throwers club|part \d+|pt\.? ?\d+|building|remix|""" +
-            """day \d+)\b|#\d+""",
+            """[1-5]a|offstring|counterweight|g2|g squared|atc|average throwers club|yyr|part \d+|pt\.? ?\d+|building|remix|""" +
+            // REWIND's "[REWIND Essential Yo-Yo Tricks]" and "[1 MIN TUTORIAL]" series tags.
+            """essentials?|\d+ ?min|day \d+)\b|#\d+""",
         RegexOption.IGNORE_CASE,
     )
     /** "Tutorial for Average Throwers Club", "Lesson by Jake": who it's for or by, not the trick. */
@@ -43,6 +45,7 @@ object TrickNamer {
     private val teachingWords = Regex("""\b(tricks?|yo-?yos?|combo)\b""", RegexOption.IGNORE_CASE)
     /** Names that only say what kind of trick it is: different players' "tech combo"s aren't one trick. */
     private val generic = setOf("tech", "combo", "slack", "speed", "basic", "flow", "freestyle", "string", "trick")
+    private val twoCapitals = Regex("""\p{Lu}{2}""")
     private val leadingArticle = Regex("""^(the|a|an)\b\s*""", RegexOption.IGNORE_CASE)
     private val numberWords = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 
@@ -54,7 +57,9 @@ object TrickNamer {
         val credits = parts.mapIndexedNotNull { i, part ->
             val m = credit.find(part) ?: return@mapIndexedNotNull null
             val who = m.groupValues[1]
-            val byline = creditName.matches(who) && channelTitle.split(' ').none { it.equals(who, ignoreCase = true) }
+            // "[YoYo Tutorial] Slack Combo" isn't by someone called YoYo.
+            val byline = creditName.matches(who) && clean(who, channelTitle).isNotEmpty() &&
+                channelTitle.split(' ').none { it.equals(who, ignoreCase = true) }
             // A credit at the end only counts after a part that clearly names a trick, so
             // "Mike Marshall - Upside Down Triangle Tutorial" keeps its trick.
             if (byline && parts.size > 1 && (i < parts.lastIndex || parts.take(i).any { teachingWords.containsMatchIn(it) })) i to who else null
@@ -62,7 +67,9 @@ object TrickNamer {
         val creditAt = credits.map { it.first }.toSet()
         val names = parts.withIndex().filter { it.index !in creditAt }
             .map { clean(it.value, channelTitle) }
-            .filter { it.length > 2 && !it.all(Char::isDigit) && normalize(it) !in setOf("and", "or", "with", "to") }
+            // Two capitals can be a whole name ("ZJ", like "GT"), as can two kana ("ポゴ");
+            // other short leftovers are noise.
+            .filter { (it.length > 2 || twoCapitals.matches(it) || it.none { c -> c.code < 0x80 }) && !it.all(Char::isDigit) && it.lowercase() !in setOf("and", "or", "with", "to") }
         if (names.isEmpty()) return null
         val isGeneric = { n: String -> normalize(n).split(' ').all { it in generic } }
         // "Learn Skin the Gerbil Yoyo Trick - Combo": the real name is earlier.
