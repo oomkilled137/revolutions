@@ -72,6 +72,7 @@ fun testConfig() = Config(
     version = "test",
     tokenSecret = "test-secret-that-is-at-least-32-characters-long",
     googleClientIds = setOf(TEST_CLIENT_ID),
+    googleWebClientId = TEST_CLIENT_ID,
     adminEmail = ADMIN_EMAIL,
 )
 

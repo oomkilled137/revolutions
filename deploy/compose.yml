@@ -50,15 +50,13 @@ services:
       retries: 3
 
   # Serves the web app (#27) and proxies /api/* to the API, so the browser sees one origin.
-  # Until #27 lands it serves a placeholder page from ./web/site.
+  # Its own image (deploy/web/Dockerfile), so a web deploy restarts only this container.
   web:
-    image: caddy:2-alpine
+    image: ghcr.io/oomkilled137/revolutions-web:${WEB_TAG:-latest}
     restart: unless-stopped
     depends_on:
       - api
     volumes:
-      - ./web/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./web/site:/srv:ro
       - caddy-data:/data
 
   # Outbound-only tunnel to Cloudflare: api.<domain> -> api:8080, app.<domain> -> web:80

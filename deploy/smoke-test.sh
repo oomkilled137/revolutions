@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # End-to-end check of deploy/ on this machine (#21), run by CI and by hand:
-#   1. builds the server and backup images from this checkout
+#   1. builds the server, web and backup images from this checkout
 #   2. starts db, api, web and backup (an rclone S3 server stands in for R2; cloudflared is left out)
 #   3. checks /health on the API and through the web container's /api proxy
 #   4. backs up, wipes the database, restores the backup, and checks the data came back
-# Needs Docker with Compose and a JDK. Cleans up after itself.
+# Needs Docker with Compose, a JDK and Node. Cleans up after itself.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -17,6 +17,7 @@ fail() { echo "SMOKE TEST FAILED: $*" >&2; dc logs --tail 50 >&2 || true; exit 1
 
 echo "== Building"
 (cd .. && ./gradlew :server:installDist -q)
+(cd ../web && npm ci --no-audit --no-fund --loglevel=error && npm run build > /dev/null)
 dc build -q
 
 echo "== Starting"
@@ -35,6 +36,9 @@ curl -fsS http://127.0.0.1:8080/health | grep -q '"status":"ok"' || fail "API /h
 curl -fsS http://127.0.0.1:8081/api/health | grep -q '"status":"ok"' || fail "web's /api proxy doesn't reach the API"
 curl -fsS http://127.0.0.1:8081/some/deep/link | grep -q '<title>Revolutions</title>' || fail "web doesn't fall back to index.html"
 curl -fsSI http://127.0.0.1:8081/ | grep -qi 'cache-control: no-cache' || fail "index.html is cacheable"
+curl -fsSI http://127.0.0.1:8081/sw.js | grep -qi 'cache-control: no-cache' || fail "the service worker is cacheable"
+asset=$(curl -fsS http://127.0.0.1:8081/ | grep -o '/assets/[^"]*\.js' | head -1)
+curl -fsSI "http://127.0.0.1:8081$asset" | grep -qi 'immutable' || fail "hashed assets aren't cached long"
 dc exec -T api /app/healthcheck.sh || fail "the container health check fails on a healthy API"
 echo "health OK, web proxy OK"
 

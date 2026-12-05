@@ -1,0 +1,15 @@
+# The fallback Worker on app.<domain>/* (#27, worker/index.ts), deployed by .github/workflows/web.yml
+# with the route passed on the command line (the domain is a repository variable, not in git).
+# It carries the same dist/ as the web image, served only when the origin is down.
+name = "revolutions-app"
+main = "worker/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+
+[assets]
+directory = "dist"
+binding = "ASSETS"
+# Every request reaches the Worker first, so the origin answers whenever it's up.
+run_worker_first = true
+not_found_handling = "single-page-application"

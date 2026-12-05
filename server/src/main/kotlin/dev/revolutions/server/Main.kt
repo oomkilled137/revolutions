@@ -83,4 +83,5 @@ fun Application.module(ctx: AppContext) {
     authRoutes(ctx)
     catalogRoutes(ctx)
     userDataRoutes(ctx)
+    clientRoutes(ctx)
 }
