@@ -1,7 +1,8 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { defineConfig, type Plugin } from 'vite';
+import type { Plugin } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 /**
  * Writes the service worker (src/sw.ts, bundled on its own) with the build's file list, so it
@@ -13,7 +14,7 @@ function serviceWorker(): Plugin {
     apply: 'build',
     async generateBundle(_, bundle) {
       const files = Object.keys(bundle).filter((f) => !f.endsWith('.map'));
-      const shell = ['/', ...files.map((f) => '/' + f)];
+      const shell = ['/', ...files.map((f) => '/' + f), ...readdirSync('public').map((f) => '/' + f)];
       const version = createHash('sha256').update(shell.join('\n')).digest('hex').slice(0, 12);
       const { build } = await import('vite');
       const out = await build({

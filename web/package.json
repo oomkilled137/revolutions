@@ -6,13 +6,14 @@
   "scripts": {
     "gen": "openapi-typescript ../server/src/main/resources/openapi.yaml -o src/lib/api-types.ts",
     "dev": "npm run gen && vite",
-    "build": "npm run gen && svelte-check --fail-on-warnings && vite build",
+    "build": "npm run gen && svelte-check --fail-on-warnings && tsc -p tsconfig.sw.json && vite build",
     "preview": "vite preview",
     "test": "npm run gen && vitest run"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tsconfig/svelte": "^5.0.4",
+    "@types/node": "^24.19.4",
     "fake-indexeddb": "^6.2.9",
     "jsdom": "^26.1.0",
     "openapi-typescript": "^7.13.0",
