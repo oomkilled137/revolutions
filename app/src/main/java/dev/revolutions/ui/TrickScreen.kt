@@ -16,11 +16,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import dev.revolutions.core.TrickNamer
 import dev.revolutions.data.Repository
 import dev.revolutions.data.Search
 import dev.revolutions.data.TrickGroup
 import dev.revolutions.data.TrickIndex
-import dev.revolutions.data.TrickNamer
 import dev.revolutions.data.VideoWithChannel
 import kotlinx.coroutines.launch
 

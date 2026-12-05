@@ -1,4 +1,4 @@
-package dev.revolutions.data
+package dev.revolutions.core
 
 /**
  * Decides whether a video belongs in the Tricks view. Videos are never deleted: anything

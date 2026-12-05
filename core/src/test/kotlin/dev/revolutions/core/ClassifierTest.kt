@@ -1,7 +1,7 @@
-package dev.revolutions.data
+package dev.revolutions.core
 
-import dev.revolutions.data.Classifier.OTHER
-import dev.revolutions.data.Classifier.TUTORIAL
+import dev.revolutions.core.Classifier.OTHER
+import dev.revolutions.core.Classifier.TUTORIAL
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

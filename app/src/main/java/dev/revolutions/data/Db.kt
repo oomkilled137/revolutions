@@ -2,6 +2,7 @@ package dev.revolutions.data
 
 import android.content.Context
 import androidx.room.*
+import dev.revolutions.core.Classifier
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "channels")

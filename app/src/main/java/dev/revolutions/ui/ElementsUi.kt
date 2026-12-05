@@ -1,27 +1,27 @@
 package dev.revolutions.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.revolutions.core.Elements
 import dev.revolutions.data.ElementIndex
 import dev.revolutions.data.ElementSummary
-import dev.revolutions.data.Elements
 import dev.revolutions.data.Repository
 
 /*
  * Known elements (#13): the slacks, whips, mounts and so on that tricks are built from, found
- * in titles, descriptions and chapters (data/Elements.kt). They show as labels on a trick's page
+ * in titles, descriptions and chapters (core: dev.revolutions.core.Elements). They show as labels on a trick's page
  * and in the player, each has a page of the tricks that include it, and any can be hidden from
  * the lists.
  */

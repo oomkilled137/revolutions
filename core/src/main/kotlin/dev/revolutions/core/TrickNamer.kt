@@ -1,4 +1,4 @@
-package dev.revolutions.data
+package dev.revolutions.core
 
 /**
  * Pulls a trick name out of a tutorial title, so videos teaching the same trick on different

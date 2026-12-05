@@ -77,6 +77,9 @@ android {
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 dependencies {
+    // Classifier, TrickNamer, Elements, ChapterParser: shared with the server (#23).
+    implementation(project(":core"))
+
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)

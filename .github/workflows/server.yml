@@ -51,6 +51,10 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
+      # The shared core module the server runs (#23).
+      - name: Test core
+        run: ./gradlew :core:test --stacktrace
+
       # The server module is filled in by #21; until then there's nothing to build.
       - name: Build and test
         run: |

@@ -1,13 +1,11 @@
 package dev.revolutions.ui
 
-import androidx.compose.foundation.lazy.rememberLazyListState
-import dev.revolutions.data.Elements
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.ui.unit.DpOffset
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.StarBorder
@@ -20,10 +18,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import dev.revolutions.data.Classifier
+import dev.revolutions.core.Classifier
+import dev.revolutions.core.Elements
 import dev.revolutions.data.RecentItem
 import dev.revolutions.data.Repository
 import dev.revolutions.data.Search
