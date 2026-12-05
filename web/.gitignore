@@ -2,3 +2,4 @@ node_modules/
 dist/
 # Generated from the server's openapi.yaml by `npm run gen` (every build and test runs it).
 src/lib/api-types.ts
+.wrangler/

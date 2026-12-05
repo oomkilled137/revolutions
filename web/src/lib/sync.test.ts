@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Api, type Channel, type SyncChanges, type SyncLoop, type Video } from './api';
 import { destroy, open, KINDS, KEY, type Kind } from './db';
-import { EXPIRY_MS, Sync } from './sync';
+import { EXPIRY_MS, HISTORY_KEEP, Sync } from './sync';
 
 /**
  * A server in memory that merges like the real one (#24, #25): one sequence numbers every
@@ -207,6 +207,20 @@ describe('Sync', () => {
     await again.syncNow();
     expect(again.videos.size).toBe(1);
     expect(again.expired).toBe(false);
+  });
+
+  it('keeps only recent history in the browser', async () => {
+    const server = new FakeServer();
+    const d = await device(server);
+    for (let i = 0; i < HISTORY_KEEP + 10; i++) {
+      const at = iso(-1000 + i);
+      server.rows.set(`history:P${i}`, { kind: 'history', row: { id: `P${i}`, videoId: 'v', startedAt: at, secondsWatched: 5, deleted: false, updatedAt: at }, seq: ++server.seq });
+    }
+    await d.sync.syncNow();
+    expect(d.sync.mine.history.size).toBe(HISTORY_KEEP);
+    expect(d.sync.mine.history.has('P0')).toBe(false);
+    expect(d.sync.mine.history.has(`P${HISTORY_KEEP + 9}`)).toBe(true);
+    expect((await d.reopen()).mine.history.size).toBe(HISTORY_KEEP);
   });
 
   it('signing out leaves nothing behind', async () => {

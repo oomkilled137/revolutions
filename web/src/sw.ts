@@ -32,6 +32,9 @@ self.addEventListener('fetch', (e) => {
 });
 
 self.addEventListener('message', (e) => {
-  // Sign-out: nothing of the user's is in this cache, but drop it anyway so the next user starts clean.
-  if (e.data === 'clear-data') e.waitUntil(caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))));
+  // Sign-out: drop every cache but the app shell, which holds nothing of the user's (their data
+  // is in IndexedDB, which the page deletes), so the app still opens offline for the next person.
+  if (e.data?.type === 'clear-data') {
+    e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
+  }
 });

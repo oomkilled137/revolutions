@@ -2,6 +2,7 @@
 # the API on localhost:8080 and the web app on localhost:8081, and leaves out cloudflared.
 #
 #   ./gradlew :server:installDist
+#   (cd ../web && npm ci && npm run build)
 #   docker compose -f compose.yml -f compose.local.yml up -d --build
 services:
   api:
@@ -11,6 +12,10 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
   web:
+    image: revolutions-web:local
+    build:
+      context: ..
+      dockerfile: deploy/web/Dockerfile
     ports:
       - "127.0.0.1:8081:80"
   backup:

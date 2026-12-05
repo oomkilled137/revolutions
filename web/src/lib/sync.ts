@@ -7,6 +7,8 @@ export const EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
 const FLUSH_DELAY_MS = 800;
 /** The server takes at most 5000 changes per request (UserStore.MAX_CHANGES). */
 const MAX_PUSH = 5000;
+/** The browser keeps only this many recent plays; the server keeps them all (#27: short-term cache). */
+export const HISTORY_KEEP = 500;
 
 export type Elements = Schemas['Elements'];
 export type Rejected = SyncResult['rejected'][number];
@@ -158,6 +160,7 @@ export class Sync {
         for (const id of this.followedIds()) if (!followed.has(id)) await this.fetchChannel(id);
       }
       if (!this.elements) await this.fetchElements();
+      await this.trimHistory();
       this.lastSyncAt = this.now();
       this.expired = false;
       await this.setMeta('lastSyncAt', this.lastSyncAt);
@@ -263,6 +266,18 @@ export class Sync {
       await Promise.all([...ops, tx.done]);
     }
     for (const id of dropped) await this.dropChannel(id);
+  }
+
+  /** Keeps the newest HISTORY_KEEP plays in the browser, and any not sent yet. */
+  async trimHistory() {
+    const plays = [...this.mine.history.values()];
+    if (plays.length <= HISTORY_KEEP) return;
+    plays.sort((a, b) => time(b.startedAt) - time(a.startedAt));
+    const old = plays.slice(HISTORY_KEEP).filter((p) => !this.pending.has(pendingKey('history', p.id)));
+    if (old.length === 0) return;
+    const tx = this.db.transaction(STORE.history, 'readwrite');
+    for (const p of old) this.mine.history.delete(p.id);
+    await Promise.all([...old.map((p) => tx.store.delete(p.id)), tx.done]);
   }
 
   // ---- Expiry and sign-out -----------------------------------------------------------------
