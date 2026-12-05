@@ -21,6 +21,8 @@ data class Config(
     val youtubeApiKey: String = "",
     /** YouTube units the server allows itself per day (YouTube's default allowance is 10,000). */
     val youtubeDailyQuota: Int = 9_000,
+    /** The web client's ID, for the web app's Sign in with Google button (GET /config). */
+    val googleWebClientId: String? = null,
 ) {
     init {
         require(tokenSecret.length >= 32) { "TOKEN_SECRET must be at least 32 characters (openssl rand -hex 32)" }
@@ -42,6 +44,7 @@ data class Config(
                 adminEmail = opt("ADMIN_EMAIL")?.lowercase(),
                 youtubeApiKey = opt("YOUTUBE_API_KEY").orEmpty(),
                 youtubeDailyQuota = get("YOUTUBE_DAILY_QUOTA", "9000").toInt(),
+                googleWebClientId = opt("GOOGLE_WEB_CLIENT_ID"),
             )
         }
     }

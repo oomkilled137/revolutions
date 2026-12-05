@@ -35,6 +35,19 @@ paths:
       responses:
         "200": { description: The API definition, content: { application/yaml: {} } }
 
+  /config:
+    get:
+      summary: What a client needs before signing in
+      security: []
+      responses:
+        "200": { description: Client settings, content: { application/json: { schema: { $ref: "#/components/schemas/ClientConfig" } } } }
+
+  /elements:
+    get:
+      summary: Core's element list (#13), for the web, which doesn't run core
+      responses:
+        "200": { description: Elements, in core's order, content: { application/json: { schema: { $ref: "#/components/schemas/Elements" } } } }
+
   /auth/google:
     post:
       summary: Sign in with a Google ID token
@@ -744,3 +757,26 @@ components:
       required: [email]
       properties:
         email: { type: string, description: "The account's email, to confirm" }
+
+    ClientConfig:
+      type: object
+      required: [version]
+      properties:
+        googleClientId: { type: [string, "null"], description: "For Sign in with Google on the web; null until it's configured" }
+        version: { type: string }
+
+    Elements:
+      type: object
+      required: [version, elements]
+      properties:
+        version: { type: integer, description: "core's Elements.VERSION" }
+        elements:
+          type: array
+          items:
+            type: object
+            required: [key, name, kind]
+            properties:
+              key: { type: string }
+              name: { type: string }
+              kind: { type: string, enum: [Mount, Combo, Element] }
+              type: { type: [string, "null"], description: The type it belongs to }

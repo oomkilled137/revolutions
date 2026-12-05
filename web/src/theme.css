@@ -1,0 +1,157 @@
+/*
+ * The app's theme on the web: Material 3's baseline colour scheme, type scale and shapes, the
+ * same as the Android app's RevolutionsTheme (lightColorScheme()/darkColorScheme()). Light, dark
+ * or following the system, from the theme setting (data-theme on <html>). The player is always
+ * dark, as in the app, because it sits on black video.
+ */
+:root, [data-theme='light'] {
+  --primary: #6750a4; --on-primary: #ffffff; --primary-container: #eaddff; --on-primary-container: #21005d;
+  --secondary: #625b71; --on-secondary: #ffffff; --secondary-container: #e8def8; --on-secondary-container: #1d192b;
+  --tertiary: #7d5260; --tertiary-container: #ffd8e4; --on-tertiary-container: #31111d;
+  --error: #b3261e; --on-error: #ffffff; --error-container: #f9dedc; --on-error-container: #410e0b;
+  --surface: #fef7ff; --on-surface: #1d1b20; --on-surface-variant: #49454f;
+  --surface-container-lowest: #ffffff; --surface-container-low: #f7f2fa; --surface-container: #f3edf7;
+  --surface-container-high: #ece6f0; --surface-container-highest: #e6e0e9;
+  --outline: #79747e; --outline-variant: #cac4d0;
+  --inverse-surface: #322f35; --inverse-on-surface: #f5eff7; --inverse-primary: #d0bcff;
+  --scrim: rgb(0 0 0 / 0.32);
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --primary: #d0bcff; --on-primary: #381e72; --primary-container: #4f378b; --on-primary-container: #eaddff;
+  --secondary: #ccc2dc; --on-secondary: #332d41; --secondary-container: #4a4458; --on-secondary-container: #e8def8;
+  --tertiary: #efb8c8; --tertiary-container: #633b48; --on-tertiary-container: #ffd8e4;
+  --error: #f2b8b5; --on-error: #601410; --error-container: #8c1d18; --on-error-container: #f9dedc;
+  --surface: #141218; --on-surface: #e6e0e9; --on-surface-variant: #cac4d0;
+  --surface-container-lowest: #0f0d13; --surface-container-low: #1d1b20; --surface-container: #211f26;
+  --surface-container-high: #2b2930; --surface-container-highest: #36343b;
+  --outline: #938f99; --outline-variant: #49454f;
+  --inverse-surface: #e6e0e9; --inverse-on-surface: #322f35; --inverse-primary: #6750a4;
+  --scrim: rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+
+:root {
+  --font: Roboto, 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --shape-xs: 4px; --shape-s: 8px; --shape-m: 12px; --shape-l: 16px; --shape-xl: 28px; --shape-full: 999px;
+  --elevation-1: 0 1px 2px rgb(0 0 0 / 0.3), 0 1px 3px 1px rgb(0 0 0 / 0.15);
+  --elevation-2: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 6px 2px rgb(0 0 0 / 0.15);
+  --elevation-3: 0 4px 8px 3px rgb(0 0 0 / 0.15), 0 1px 3px rgb(0 0 0 / 0.3);
+  /* Below this width the app behaves like the phone app: bottom bar and pull-up sheet. */
+  --compact: 700px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 400 14px/20px var(--font); letter-spacing: 0.25px;
+  background: var(--surface); color: var(--on-surface);
+  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+}
+button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+a { color: var(--primary); }
+img { display: block; }
+
+/* Type scale */
+.headline-small { font: 400 24px/32px var(--font); letter-spacing: 0; }
+.title-large { font: 400 22px/28px var(--font); letter-spacing: 0; }
+.title-medium { font: 500 16px/24px var(--font); letter-spacing: 0.15px; }
+.title-small { font: 500 14px/20px var(--font); letter-spacing: 0.1px; }
+.body-large { font: 400 16px/24px var(--font); letter-spacing: 0.5px; }
+.body-medium { font: 400 14px/20px var(--font); letter-spacing: 0.25px; }
+.body-small { font: 400 12px/16px var(--font); letter-spacing: 0.4px; }
+.label-large { font: 500 14px/20px var(--font); letter-spacing: 0.1px; }
+.label-medium { font: 500 12px/16px var(--font); letter-spacing: 0.5px; }
+.label-small { font: 500 11px/16px var(--font); letter-spacing: 0.5px; }
+.variant { color: var(--on-surface-variant); }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Buttons: filled, tonal, outlined, text, icon. A state layer shows hover, focus and press. */
+.btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 40px; padding: 0 24px; border: none; border-radius: var(--shape-full); cursor: pointer;
+  font: 500 14px/20px var(--font); letter-spacing: 0.1px; text-decoration: none; overflow: hidden;
+  background: var(--primary); color: var(--on-primary); white-space: nowrap;
+}
+.btn.tonal { background: var(--secondary-container); color: var(--on-secondary-container); }
+.btn.outlined { background: transparent; color: var(--primary); border: 1px solid var(--outline); }
+.btn.text { background: transparent; color: var(--primary); padding: 0 12px; }
+.btn.danger { background: var(--error); color: var(--on-error); }
+.btn.text.danger { background: transparent; color: var(--error); }
+.btn.icon-left { padding-left: 16px; }
+.btn:disabled { background: color-mix(in srgb, var(--on-surface) 12%, transparent); color: color-mix(in srgb, var(--on-surface) 38%, transparent); cursor: default; border-color: transparent; }
+.btn.text:disabled, .btn.outlined:disabled { background: transparent; }
+.icon-btn {
+  position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; flex: none;
+  border: none; border-radius: var(--shape-full); background: transparent; color: var(--on-surface-variant); cursor: pointer; padding: 0;
+}
+.icon-btn.filled { background: var(--primary); color: var(--on-primary); }
+.icon-btn.tonal { background: var(--secondary-container); color: var(--on-secondary-container); }
+.icon-btn.selected { color: var(--primary); }
+.icon-btn:disabled { color: color-mix(in srgb, var(--on-surface) 38%, transparent); cursor: default; }
+:is(.btn, .icon-btn, .chip, .list-item.clickable, .nav-item)::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; background: currentColor; opacity: 0; transition: opacity 0.15s; pointer-events: none;
+}
+:is(.btn, .icon-btn, .chip, .list-item.clickable, .nav-item):not(:disabled):hover::after { opacity: 0.08; }
+:is(.btn, .icon-btn, .chip, .list-item.clickable, .nav-item):not(:disabled):active::after { opacity: 0.12; }
+:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+
+/* Chips */
+.chip {
+  position: relative; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 16px;
+  border: 1px solid var(--outline); border-radius: var(--shape-s); background: transparent; color: var(--on-surface-variant);
+  font: 500 14px/20px var(--font); letter-spacing: 0.1px; cursor: pointer; white-space: nowrap; overflow: hidden; flex: none;
+}
+.chip.selected { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; padding-left: 8px; }
+.chip:disabled { opacity: 0.38; cursor: default; }
+.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 0 16px; }
+.chips::-webkit-scrollbar { display: none; }
+
+/* Lists */
+.list-item {
+  position: relative; display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 8px 16px;
+  width: 100%; border: none; background: transparent; text-align: left; color: inherit; text-decoration: none;
+}
+.list-item.clickable { cursor: pointer; }
+.list-item .text { flex: 1; min-width: 0; }
+.section-header { padding: 16px 16px 8px; color: var(--primary); font: 500 14px/20px var(--font); letter-spacing: 0.1px; }
+.divider { height: 1px; background: var(--outline-variant); margin: 0; border: none; }
+
+/* Cards */
+.card { background: var(--surface-container-low); border-radius: var(--shape-m); box-shadow: var(--elevation-1); overflow: hidden; }
+.card.filled { background: var(--surface-container-highest); box-shadow: none; }
+.card.outlined { background: var(--surface); border: 1px solid var(--outline-variant); box-shadow: none; }
+
+/* Text fields (outlined) */
+.field { position: relative; display: block; }
+.field input, .field select {
+  width: 100%; height: 56px; padding: 0 16px; border: 1px solid var(--outline); border-radius: var(--shape-xs);
+  background: transparent; font: 400 16px/24px var(--font); letter-spacing: 0.5px; outline: none;
+}
+.field input:focus, .field select:focus { border: 2px solid var(--primary); padding: 0 15px; }
+.field .label {
+  position: absolute; left: 12px; top: -8px; padding: 0 4px; background: var(--field-bg, var(--surface));
+  font: 400 12px/16px var(--font); color: var(--on-surface-variant);
+}
+.field input:focus + .label { color: var(--primary); }
+.search {
+  display: flex; align-items: center; gap: 4px; height: 56px; padding: 0 4px 0 16px; border-radius: var(--shape-full);
+  background: var(--surface-container-high); color: var(--on-surface-variant);
+}
+.search input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; font: 400 16px/24px var(--font); color: var(--on-surface); }
+
+/* Progress */
+.linear-progress { height: 4px; background: var(--secondary-container); border-radius: 2px; overflow: hidden; }
+.linear-progress > div { height: 100%; background: var(--primary); transition: width 0.3s; }
+.linear-progress.indeterminate > div { width: 30%; animation: indeterminate 1.4s infinite ease-in-out; }
+@keyframes indeterminate { 0% { transform: translateX(-100%); } 100% { transform: translateX(400%); } }
+.spinner { width: 40px; height: 40px; border: 4px solid var(--secondary-container); border-top-color: var(--primary); border-radius: 50%; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Empty states */
+.empty { display: grid; place-items: center; gap: 16px; padding: 48px 24px; text-align: center; color: var(--on-surface-variant); }
+.empty .icon-wrap { color: var(--on-surface-variant); opacity: 0.6; }
+
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

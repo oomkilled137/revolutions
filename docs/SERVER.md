@@ -23,8 +23,9 @@ Web app ─────┘   (TLS, DNS)  cloudflared└─ web (Caddy: web app, 
 | `deploy/setup.sh` | Sets up a fresh Ubuntu host: Docker, firewall, update timer, start |
 | `deploy/cloudflare.sh` | Creates a host's tunnel, DNS records, R2 bucket and (for staging) Access app |
 | `deploy/backup/` | The backup image: `backup.sh` (nightly, or `now`, or `list`) and `restore.sh` |
-| `deploy/web/` | The web container's `Caddyfile`, and a placeholder page until the web app (#27) lands |
-| `deploy/smoke-test.sh` | Brings the stack up locally and checks health, the web proxy, backup and restore |
+| `deploy/web/` | The web image: `Dockerfile` (Caddy plus the web app's build) and `Caddyfile` |
+| `web/` | The web app (#27, [web/README.md](../web/README.md)) and the fallback Worker (`web/worker/`) |
+| `deploy/smoke-test.sh` | Brings the stack up locally and checks health, the web container, backup and restore |
 
 ## Images and deploys
 
@@ -33,13 +34,15 @@ Web app ─────┘   (TLS, DNS)  cloudflared└─ web (Caddy: web app, 
 - `ghcr.io/oomkilled137/revolutions-server`
 - `ghcr.io/oomkilled137/revolutions-backup`
 
+`.github/workflows/web.yml` does the same for `web/` (and `deploy/web/`): it builds and tests the web app, checks the image, and publishes `ghcr.io/oomkilled137/revolutions-web`, tagged the same way. On `main` it also deploys the fallback Worker (below) with the same build.
+
 A push to `main` is tagged `latest`, which is what production runs. A push to any other branch is tagged `branch-<name>`, for trying it on staging. Every image is also tagged `sha-<commit>`. Server builds never make a GitHub Release, because Releases are only for the APK and Obtainium installs from them (#35).
 
 Each host runs a systemd timer (`revolutions-update.timer`, installed by `setup.sh`) every 5 minutes. It pulls the checkout's branch (for changes to `deploy/` itself), pulls the images named in `.env`, and runs `docker compose up -d`, which recreates only the services whose image or settings changed. So merging to `main` deploys to production within about 5 minutes, and a web-only change doesn't restart the API.
 
-**GHCR visibility:** packages created by Actions start out private. Either make both packages public (GitHub → your profile → Packages → the package → Package settings → Change visibility), or put a GitHub token with `read:packages` in the host's `.env` (`GHCR_USER`, `GHCR_TOKEN`).
+**GHCR visibility:** packages created by Actions start out private. Either make the three packages public (GitHub → your profile → Packages → the package → Package settings → Change visibility), or put a GitHub token with `read:packages` in the host's `.env` (`GHCR_USER`, `GHCR_TOKEN`).
 
-To try a branch on staging, set `SERVER_TAG=branch-<name>` in staging's `.env` and run `sudo revolutions-update`. Set it back to `latest` afterwards.
+To try a branch on staging, set `SERVER_TAG=branch-<name>` (and `WEB_TAG=branch-<name>` for the web app) in staging's `.env` and run `sudo revolutions-update`. Set it back to `latest` afterwards.
 
 ## Set up a host
 
@@ -114,6 +117,7 @@ deploy/smoke-test.sh                   # the whole stack, then tears it down
 To keep the stack running locally, run it from `deploy/`. The API is on `localhost:8080` and the web container on `localhost:8081`:
 ```sh
 ./gradlew :server:installDist
+(cd ../web && npm ci && npm run build)
 POSTGRES_PASSWORD=dev TOKEN_SECRET=dev-token-secret-at-least-32-characters TUNNEL_TOKEN=unused docker compose -f compose.yml -f compose.local.yml up -d --build
 ```
 
@@ -173,3 +177,19 @@ Each user's own data is stored per user and synced across their devices: the cha
   - `GET /me/export` downloads everything as one JSON file.
   - `DELETE /me`, with the email typed again, deletes the account, every row of theirs and their invite, at once. Admins can delete users the same way from `/admin/users`.
   - Backups keep a deleted account for `BACKUP_KEEP_DAYS` (30) at most.
+
+## The web app and the fallback (#27)
+
+The web app is served by the `web` container at `app.<domain>`, and `app.<domain>/api/*` is proxied to the API, so the browser sees one origin. How the app itself works (offline copy, outbox, service worker) is in [web/README.md](../web/README.md).
+
+**When the Oracle host is down:** a Cloudflare Worker on `app.<domain>/*` (`web/worker/index.ts`) sends every request to the origin through the tunnel. If the origin doesn't answer within 4 seconds (15 for `/api`), or answers with a "host down" status (502, 504, 52x, 530), the Worker:
+- serves pages and assets from its own copy of the build, which is the same `dist/` the web image holds
+- answers `/api/*` with `503 {"error":"offline"}`, which switches the app to its saved copy
+- adds `X-Served-By: fallback` to either answer
+
+The app's own errors (a 500 or a 401 from the API) pass through unchanged.
+
+The issue planned a Cloudflare Pages project for the fallback files. The Worker carries them as [static assets](https://developers.cloudflare.com/workers/static-assets/) instead. That leaves no `*.pages.dev` address to put behind Access, and no Access service token for the Worker to hold. It still fits the free plan: Workers allow 100,000 requests a day (reset at midnight UTC), and with `run_worker_first` every request to `app.<domain>` counts towards that. Set the route's request-limit failure mode to **fail open** (Workers & Pages → the Worker → Settings → Domains & Routes), so going over the limit just skips the Worker and requests go straight to the origin.
+
+The Worker is deployed by `web.yml` on pushes to `main`, once the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets and the `DOMAIN` variable are set (#30). The token needs Workers Scripts: Edit and Workers Routes: Edit, which #30's list already includes. Until those are set, the job is skipped with a note.
+

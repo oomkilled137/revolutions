@@ -86,6 +86,12 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # The smoke test builds the web image too (deploy/web/Dockerfile needs web/dist).
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Run the smoke test
         run: chmod +x gradlew && deploy/smoke-test.sh
 
