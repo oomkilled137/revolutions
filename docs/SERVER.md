@@ -158,3 +158,18 @@ The server holds one shared catalog of channels and videos. Each video is fetche
 
   When a limit is reached, the request is answered with `429` and imports wait for the next day.
 - **No key:** with `YOUTUBE_API_KEY` empty, the server still serves what it has, but it doesn't import or refresh anything. Rows still age out at 30 days.
+
+## Each user's data and sync (#25)
+
+Each user's own data is stored per user and synced across their devices: the channels in their library, their state for each video (favorite, kind and trick fixes, resume point, last played), saved loops, play history, trick renames, hidden elements and settings. It is defined in `V4__user_data.sql` and `UserData.kt`.
+
+- **Download:** `GET /me/sync?since=<cursor>` returns the caller's rows changed since the cursor, in pages, the same way `/library` does for the catalog. A trigger numbers every write from one sequence. Writes to one user's rows take that user's lock, so a cursor can't skip a row that committed late.
+- **Upload:** `POST /me/sync` takes what a device changed, including edits made offline. For each row, the newest `updatedAt` wins. A time later than the server's clock counts as now, so a device whose clock runs fast can't win every merge. Malformed rows come back in `rejected`, and the rest are stored. Uploading the same changes again does nothing.
+- **Deletes:** deletes are soft (`deleted`), so other devices hear about them. A deleted loop or history entry stays deleted, even if an offline device later uploads an edit to it. A first sync from 0 leaves deleted rows out.
+- **Channels:** adding a channel goes through `POST /channels`, which imports it if needed. Sync can add a channel only if it's already in the catalog. Removing one works from either.
+- **Loops and history outlive the catalog:** they have no foreign key to videos. When the catalog deletes a video (#45), the user's loops and history stay, and clients show "video unavailable".
+- **History:** `DELETE /me/history` and `DELETE /me/history/{videoId}` remove history and keep resume points. With the `keep_history` setting at `false`, history uploads are dropped, and turning the setting off clears the existing history.
+- **Export and deletion:**
+  - `GET /me/export` downloads everything as one JSON file.
+  - `DELETE /me`, with the email typed again, deletes the account, every row of theirs and their invite, at once. Admins can delete users the same way from `/admin/users`.
+  - Backups keep a deleted account for `BACKUP_KEEP_DAYS` (30) at most.

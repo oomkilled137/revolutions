@@ -295,7 +295,7 @@ private suspend fun ApplicationCall.respondSignedIn(ctx: AppContext, issued: Iss
     )
 }
 
-private fun ApplicationCall.clearRefreshCookie() {
+internal fun ApplicationCall.clearRefreshCookie() {
     if (request.cookies[REFRESH_COOKIE] == null) return
     response.cookies.append(
         Cookie(REFRESH_COOKIE, "", maxAge = 0, path = "/", secure = true, httpOnly = true, extensions = mapOf("SameSite" to "Strict")),

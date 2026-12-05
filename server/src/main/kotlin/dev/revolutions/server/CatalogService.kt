@@ -194,7 +194,7 @@ class CatalogService(
             query(
                 """
                 select * from channels c
-                where c.backfill_done and (c.built_in or exists (select 1 from user_channels uc where uc.channel_id = c.id))
+                where c.backfill_done and (c.built_in or exists (select 1 from user_channels uc where uc.channel_id = c.id and not uc.deleted))
                   and (c.last_synced_at is null or c.last_synced_at < ?)
                 order by c.last_synced_at nulls first
                 """,
