@@ -117,7 +117,7 @@ To keep the stack running locally, run it from `deploy/`. The API is on `localho
 POSTGRES_PASSWORD=dev TOKEN_SECRET=dev-token-secret-at-least-32-characters TUNNEL_TOKEN=unused docker compose -f compose.yml -f compose.local.yml up -d --build
 ```
 
-The server reads its settings from environment variables (`server/src/main/kotlin/dev/revolutions/server/Config.kt`): `PORT`, `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `REVOLUTIONS_VERSION`, `TOKEN_SECRET`, `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_ANDROID_CLIENT_ID`, `ADMIN_EMAIL`, and the ones later issues add.
+The server reads its settings from environment variables (`server/src/main/kotlin/dev/revolutions/server/Config.kt`): `PORT`, `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `REVOLUTIONS_VERSION`, `TOKEN_SECRET`, `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_ANDROID_CLIENT_ID`, `ADMIN_EMAIL`, `YOUTUBE_API_KEY`, `YOUTUBE_DAILY_QUOTA`, and the ones later issues add.
 
 ## API
 
@@ -137,3 +137,24 @@ The API is defined in [`server/src/main/resources/openapi.yaml`](../server/src/m
 - **No Cloudflare Access on production:** its own session would expire and undo "Keep me signed in". The invite list is the gate. Staging keeps Access in front of it.
 
 To make the first admin, put your Google email in `ADMIN_EMAIL` in `.env` and sign in. To test against a server without real Google client IDs, the tests in `server/src/test` mint ID tokens with a generated key (`FakeGoogle`).
+
+## The catalog (#24)
+
+The server holds one shared catalog of channels and videos. Each video is fetched from YouTube once and processed once with `core` (#23), the same classifier, trick namer, chapter parser and element scanner the app runs, so clients don't call YouTube for their library.
+
+- **Adding a channel:** `POST /channels` takes a channel id, an `@handle` or a youtube.com link. `/channels/search` finds one by name, and `/channels/{id}/preview` shows its newest uploads first. A channel already in the catalog is added at once. A new one is queued, and the server imports it in pages, resuming where it left off after a restart. `GET /channels/{id}/import` reports progress. Built-in channels (core's `BUILT_IN_CHANNELS`) are imported at start-up for everyone.
+- **Keeping it current:** every 6 hours the server checks followed and built-in channels for new uploads. Channels nobody follows are no longer synced.
+- **Reprocessing:** when a change to core raises `Processing.VERSION`, the stored videos are processed again from their stored titles and descriptions, without calling YouTube.
+- **Syncing clients:** every change clients should see takes a new number from one sequence. Deletions leave tombstones. `GET /library?since=<cursor>` returns exactly what changed in the caller's channels. A refresh that changes nothing a client sees doesn't bump the number, so it sends nothing.
+- **YouTube's 30-day rule (#45):** every row holding YouTube data has `fetched_at`. Rows are re-fetched after 25 days. Videos that went private, became unembeddable or were deleted are removed, and so are channels that are gone. Anything that still couldn't be refreshed is deleted at 30 days, whatever happened. `/library` sends the deletions so clients drop the rows too. `/admin/catalog` shows the oldest row, which should never pass 30 days.
+- **Quota:** usage is counted per Pacific day, when YouTube's quota resets, by purpose and by user, and `/admin/quota` shows it.
+
+  | Limit | Default |
+  |---|---|
+  | Units the server allows itself per day (`YOUTUBE_DAILY_QUOTA`) | 9,000 |
+  | Units held back for the 25-day refresh, which other work can't spend | 1,500 |
+  | Search and lookup units per user per day (a search costs 100) | 1,000 |
+  | New channel imports per user per day | 10 |
+
+  When a limit is reached, the request is answered with `429` and imports wait for the next day.
+- **No key:** with `YOUTUBE_API_KEY` empty, the server still serves what it has, but it doesn't import or refresh anything. Rows still age out at 30 days.

@@ -166,6 +166,118 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /channels/builtin:
+    get:
+      summary: The channels every user can add with one tap, and whether each is in the catalog yet
+      responses:
+        "200":
+          description: Built-in channels
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/BuiltIn" } } } }
+
+  /channels/search:
+    get:
+      summary: Find channels on YouTube by name
+      description: Costs 100 YouTube quota units, counted against the caller's daily search allowance.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Matches (empty for an empty q)
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/FoundChannel" } } } }
+        "429": { description: "Search allowance or the server's daily quota is used up (quota_exceeded)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /channels/{id}/preview:
+    get:
+      summary: A channel's three newest uploads, to check it's the right one before adding it
+      parameters: [{ $ref: "#/components/parameters/ChannelId" }]
+      responses:
+        "200":
+          description: Uploads
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Upload" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /channels:
+    post:
+      summary: Add a channel to the caller's library
+      description: |
+        Already in the catalog: added at once (200). New: stored and queued for import by the
+        server (202); follow it with GET /channels/{id}/import, then GET /library?channel=<id>.
+        New channels are capped per user per day (429 import_limit).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AddChannelRequest" } } }
+      responses:
+        "200": { description: Added, content: { application/json: { schema: { $ref: "#/components/schemas/AddChannelResponse" } } } }
+        "202": { description: Added and importing, content: { application/json: { schema: { $ref: "#/components/schemas/AddChannelResponse" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /channels/{id}/import:
+    get:
+      summary: Import progress for a channel
+      parameters: [{ $ref: "#/components/parameters/ChannelId" }]
+      responses:
+        "200": { description: Progress, content: { application/json: { schema: { $ref: "#/components/schemas/Import" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /me/channels:
+    get:
+      summary: The channels in the caller's library
+      responses:
+        "200":
+          description: Channels, by title
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Channel" } } } }
+
+  /me/channels/{id}:
+    delete:
+      summary: Remove a channel from the caller's library
+      description: The channel stays in the catalog for others; its rows stop coming from /library.
+      parameters: [{ $ref: "#/components/parameters/ChannelId" }]
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /library:
+    get:
+      summary: What changed in the caller's channels since a cursor
+      description: |
+        Start with since=0 and keep the returned cursor. While `more` is true, call again with
+        the new cursor straight away. Apply `deleted` too: the server deletes YouTube data it
+        can no longer refresh within 30 days, and clients must do the same (#45). After adding a
+        channel, fetch it with channel=<id>&since=0, because its rows may be older than your
+        cursor.
+      parameters:
+        - { name: since, in: query, schema: { type: string, default: "0" } }
+        - { name: channel, in: query, description: Only this channel, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 1000, minimum: 1, maximum: 5000 } }
+      responses:
+        "200": { description: Changes, oldest first, content: { application/json: { schema: { $ref: "#/components/schemas/LibraryPage" } } } }
+
+  /admin/imports:
+    get:
+      summary: The 200 newest import jobs (admin only)
+      responses:
+        "200":
+          description: Import jobs
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AdminImport" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /admin/quota:
+    get:
+      summary: Today's YouTube quota use, by purpose and user (admin only)
+      responses:
+        "200": { description: Quota use, content: { application/json: { schema: { $ref: "#/components/schemas/Quota" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /admin/catalog:
+    get:
+      summary: The catalog's size and age (admin only)
+      responses:
+        "200": { description: Catalog health, content: { application/json: { schema: { $ref: "#/components/schemas/CatalogHealth" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -176,6 +288,12 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+
+    ChannelId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, description: A YouTube channel id (UC…) }
 
   responses:
     Error:
@@ -275,3 +393,167 @@ components:
         invitedBy: { type: string, description: The inviting admin's email }
         createdAt: { type: string, format: date-time }
         usedAt: { type: string, format: date-time, description: First sign-in with this invite }
+
+    Channel:
+      type: object
+      required: [id, title, builtIn, importStatus, videoCount]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        thumbnailUrl: { type: [string, "null"] }
+        handle: { type: [string, "null"] }
+        builtIn: { type: boolean }
+        importStatus: { type: string, enum: [queued, importing, ready, failed] }
+        videoCount: { type: integer }
+        lastSyncedAt: { type: [string, "null"], format: date-time }
+
+    Import:
+      type: object
+      required: [channelId, status, done]
+      properties:
+        channelId: { type: string }
+        status: { type: string, enum: [queued, running, done, failed] }
+        done: { type: integer, description: Uploads looked at so far }
+        total: { type: [integer, "null"], description: The channel's upload count, once known }
+        error: { type: [string, "null"] }
+
+    AddChannelRequest:
+      type: object
+      required: [channel]
+      properties:
+        channel: { type: string, description: "A channel id (UC…), an @handle, or a youtube.com link to either" }
+
+    AddChannelResponse:
+      type: object
+      required: [channel]
+      properties:
+        channel: { $ref: "#/components/schemas/Channel" }
+        import: { oneOf: [{ $ref: "#/components/schemas/Import" }, { type: "null" }] }
+
+    FoundChannel:
+      type: object
+      required: [id, title, inCatalog]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        handle: { type: [string, "null"] }
+        thumbnailUrl: { type: [string, "null"] }
+        videoCount: { type: [integer, "null"] }
+        inCatalog: { type: boolean, description: "Already on the server: adding it is instant" }
+
+    Upload:
+      type: object
+      required: [videoId, title]
+      properties:
+        videoId: { type: string }
+        title: { type: string }
+        thumbnailUrl: { type: [string, "null"] }
+        publishedAt: { type: [string, "null"], format: date-time }
+
+    BuiltIn:
+      type: object
+      required: [handle, name]
+      properties:
+        handle: { type: string }
+        name: { type: string }
+        channel: { oneOf: [{ $ref: "#/components/schemas/Channel" }, { type: "null" }], description: Null until imported }
+
+    Trick:
+      type: object
+      required: [style, name, key]
+      properties:
+        style: { type: string }
+        name: { type: string }
+        key: { type: string, description: Groups videos of the same trick }
+
+    Chapter:
+      type: object
+      required: [label, start]
+      properties:
+        label: { type: string }
+        start: { type: number }
+        end: { type: [number, "null"] }
+
+    ElementMention:
+      type: object
+      required: [element]
+      properties:
+        element: { type: string }
+        sec: { type: [number, "null"], description: Set when the mention comes from a chapter }
+
+    Video:
+      type: object
+      required: [id, channelId, title, wasLive, kind]
+      properties:
+        id: { type: string }
+        channelId: { type: string }
+        title: { type: string }
+        publishedAt: { type: [string, "null"], format: date-time }
+        thumbnailUrl: { type: [string, "null"] }
+        durationSec: { type: [integer, "null"] }
+        aspect: { type: [number, "null"] }
+        wasLive: { type: boolean }
+        kind: { type: string, enum: [tutorial, other], description: "core's Classifier" }
+        trick: { oneOf: [{ $ref: "#/components/schemas/Trick" }, { type: "null" }], description: "core's TrickNamer" }
+        chapters: { type: array, items: { $ref: "#/components/schemas/Chapter" } }
+        elements: { type: array, items: { $ref: "#/components/schemas/ElementMention" } }
+
+    Deleted:
+      type: object
+      properties:
+        channels: { type: array, items: { type: string } }
+        videos: { type: array, items: { type: string } }
+
+    LibraryPage:
+      type: object
+      required: [cursor, more, channels, videos, deleted]
+      properties:
+        cursor: { type: string, description: Pass as since next time }
+        more: { type: boolean, description: "More changes wait: call again with cursor straight away" }
+        channels: { type: array, items: { $ref: "#/components/schemas/Channel" } }
+        videos: { type: array, items: { $ref: "#/components/schemas/Video" } }
+        deleted: { $ref: "#/components/schemas/Deleted" }
+
+    AdminImport:
+      type: object
+      required: [id, channelId, channelTitle, status, done, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        channelId: { type: string }
+        channelTitle: { type: string }
+        status: { type: string, enum: [queued, running, done, failed] }
+        done: { type: integer }
+        total: { type: [integer, "null"] }
+        error: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: [string, "null"], format: date-time }
+
+    Quota:
+      type: object
+      required: [day, used, limit, refreshReserve, byPurpose, byUser]
+      properties:
+        day: { type: string, format: date, description: "The Pacific day (YouTube's quota day)" }
+        used: { type: integer }
+        limit: { type: integer }
+        refreshReserve: { type: integer, description: Units only the scheduled refresh may use }
+        byPurpose: { type: object, additionalProperties: { type: integer } }
+        byUser:
+          type: array
+          items:
+            type: object
+            required: [purpose, units]
+            properties:
+              email: { type: [string, "null"] }
+              purpose: { type: string }
+              units: { type: integer }
+
+    CatalogHealth:
+      type: object
+      required: [channels, videos, olderThanRefresh, olderThanHardStop, activeImports]
+      properties:
+        channels: { type: integer }
+        videos: { type: integer }
+        oldestFetchedAt: { type: [string, "null"], format: date-time, description: Must stay under 30 days old (#45) }
+        olderThanRefresh: { type: integer, description: Videos past the 25-day refresh mark }
+        olderThanHardStop: { type: integer, description: Videos past 30 days; should always be 0 }
+        activeImports: { type: integer }

@@ -32,7 +32,7 @@ See [docs/SIDELOADING.md](docs/SIDELOADING.md): install with [Obtainium](https:/
 2. `cp local.properties.example local.properties` and paste the key in.
 3. Open in Android Studio and let it sync (it'll download Gradle 9.9.3 + deps; any JDK 17 or newer works, including Studio's bundled JBR). Run, or `./gradlew assembleDebug`.
 
-On first launch nothing is imported: the app opens the channel picker (**Sources**), where you tick the built-in channels you want (`BUILT_IN_CHANNELS` in `data/Repository.kt`) or search for any other channel. The library refreshes on app start and with pull-to-refresh; there's no background sync.
+On first launch nothing is imported: the app opens the channel picker (**Sources**), where you tick the built-in channels you want (`BUILT_IN_CHANNELS` in `core/…/BuiltInChannels.kt`) or search for any other channel. The library refreshes on app start and with pull-to-refresh; there's no background sync.
 
 ## CI
 Each part has its own GitHub Actions workflow, run only when its folders change, to save Actions minutes. Changes to only Markdown files or `docs/` run none of them.
