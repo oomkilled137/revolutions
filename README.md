@@ -55,3 +55,10 @@ GitHub Actions (`.github/workflows/android.yml`) builds the debug APK on every p
 - **Resume:** videos pick up where you left off ("Start over" to go back to the beginning). The library's "Pick up where you left off" row reopens recent loops at their last speed.
 - **History:** the clock button in the library's top bar lists every video you've watched, most recent first, under a heading per day, with where you stopped. Long-press a video to take it off the list; the button at the top clears it all (both can be undone). It's kept on the phone only, in `videos.lastPlayedAt`.
 - **Open in YouTube**, under the title when the bar is pulled up, hands the video to the YouTube app at the current time and pauses it here. It's also offered if YouTube won't play a video in the app.
+
+## License
+Copyright © 2026 the Revolutions contributors.
+
+Revolutions is free software: you can redistribute it and/or modify it under the terms of the [GNU Affero General Public License](LICENSE), version 3 or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the license for details.
+
+In short: you can use, change and share the app, the server and the web app. If you share a changed version, or run one that other people use over a network, you must make your source code available under the same license.
