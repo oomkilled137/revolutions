@@ -1,4 +1,4 @@
-package dev.revolutions.data
+package dev.revolutions.core
 
 /**
  * Pulls YouTube-style chapter timestamps out of a video description:

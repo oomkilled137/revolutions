@@ -1,4 +1,4 @@
-package dev.revolutions.data
+package dev.revolutions.core
 
 import java.text.Normalizer
 

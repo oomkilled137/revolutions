@@ -100,6 +100,10 @@ jobs:
       - name: Build debug APK
         run: ./gradlew assembleDebug --stacktrace
 
+      # The shared core module's tests (classifier, trick names, elements) and the app's own.
+      - name: Unit tests
+        run: ./gradlew :core:test testDebugUnitTest --stacktrace
+
       # Same formula as app/build.gradle.kts: 0.1.<commit count>.
       - name: Name the APK by version
         run: |
