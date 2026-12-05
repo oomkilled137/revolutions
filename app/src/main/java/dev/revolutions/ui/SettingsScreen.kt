@@ -1,6 +1,7 @@
 package dev.revolutions.ui
 
 import android.content.SharedPreferences
+import dev.revolutions.BuildConfig
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -8,11 +9,13 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
@@ -124,10 +127,27 @@ fun SettingsScreen(settings: Settings, onShowTutorial: () -> Unit, onBack: () ->
                 leadingContent = { Icon(Icons.Default.School, null) },
                 modifier = Modifier.selectable(selected = false, onClick = onShowTutorial, role = Role.Button),
             )
+
+            SectionHeader("About")
+            val uriHandler = LocalUriHandler.current
+            ListItem(
+                headlineContent = { Text("Source code") },
+                supportingContent = { Text("Free software under the GNU AGPL v3 or later · version ${BuildConfig.VERSION_NAME}") },
+                leadingContent = { Icon(Icons.Default.Code, null) },
+                modifier = Modifier.selectable(
+                    selected = false,
+                    // No browser installed: nothing to open it with, so do nothing.
+                    onClick = { runCatching { uriHandler.openUri(SOURCE_URL) } },
+                    role = Role.Button,
+                ),
+            )
             Spacer(Modifier.height(24.dp))
         }
     }
 }
+
+/** Where the source is, as the AGPL asks (LICENSE, section 13). A fork points this at its own copy. */
+const val SOURCE_URL = "https://github.com/oomkilled137/revolutions"
 
 /** Choices for how many frames the frame buttons move. */
 private val FRAME_STEP_OPTIONS = listOf(1, 5, 10, 15, 30)
