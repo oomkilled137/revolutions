@@ -1,0 +1,97 @@
+# The whole server on one host (#21): production on Oracle, staging at home, or any machine
+# with Docker. Nothing publishes a port: all traffic arrives through cloudflared's outbound
+# tunnel. Secrets come from .env beside this file (see .env.example).
+#
+#   docker compose up -d            start or update everything
+#   docker compose logs -f api      follow the API's log
+#
+# deploy/setup.sh installs a timer that pulls new images every few minutes and restarts only
+# the services whose image changed, so a web-only change doesn't restart the API.
+name: revolutions
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: revolutions
+      POSTGRES_USER: revolutions
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U revolutions -d revolutions"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    image: ghcr.io/oomkilled137/revolutions-server:${SERVER_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      DATABASE_URL: jdbc:postgresql://db:5432/revolutions
+      DATABASE_USER: revolutions
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      GOOGLE_WEB_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}
+      GOOGLE_ANDROID_CLIENT_ID: ${GOOGLE_ANDROID_CLIENT_ID:-}
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+    healthcheck:
+      test: ["CMD", "/app/healthcheck.sh"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  # Serves the web app (#27) and proxies /api/* to the API, so the browser sees one origin.
+  # Until #27 lands it serves a placeholder page from ./web/site.
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+    volumes:
+      - ./web/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./web/site:/srv:ro
+      - caddy-data:/data
+
+  # Outbound-only tunnel to Cloudflare: api.<domain> -> api:8080, app.<domain> -> web:80
+  # (routes are set by deploy/cloudflare.sh, not here).
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env (from deploy/cloudflare.sh)}
+    depends_on:
+      - api
+      - web
+
+  # Nightly pg_dump to Cloudflare R2, so the data lives outside this host (deploy/backup/).
+  backup:
+    image: ghcr.io/oomkilled137/revolutions-backup:${SERVER_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGDATABASE: revolutions
+      PGUSER: revolutions
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      R2_BUCKET: ${R2_BUCKET:-revolutions-backups}
+      BACKUP_PREFIX: ${BACKUP_PREFIX:-production}
+      BACKUP_TIME: ${BACKUP_TIME:-03:30}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+      BACKUP_PING_URL: ${BACKUP_PING_URL:-}
+
+volumes:
+  db:
+  caddy-data:

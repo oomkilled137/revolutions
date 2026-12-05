@@ -1,0 +1,23 @@
+# Local testing on a laptop (docs/SERVER.md): builds the images from this checkout, publishes
+# the API on localhost:8080 and the web app on localhost:8081, and leaves out cloudflared.
+#
+#   ./gradlew :server:installDist
+#   docker compose -f compose.yml -f compose.local.yml up -d --build
+services:
+  api:
+    image: revolutions-server:local
+    build:
+      context: ../server
+    ports:
+      - "127.0.0.1:8080:8080"
+  web:
+    ports:
+      - "127.0.0.1:8081:80"
+  backup:
+    image: revolutions-backup:local
+    build:
+      context: ./backup
+  cloudflared:
+    profiles: ["tunnel"]
+    environment:
+      TUNNEL_TOKEN: unused

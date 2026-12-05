@@ -1,0 +1,16 @@
+# The smoke test's extras (deploy/smoke-test.sh): rclone's built-in S3 server stands in for
+# Cloudflare R2.
+services:
+  s3:
+    image: rclone/rclone:1
+    command: serve s3 /data --addr :9000 --auth-key smoketest,smoketest-secret
+  backup:
+    depends_on:
+      - s3
+    environment:
+      RCLONE_PROVIDER: Other
+      R2_ACCESS_KEY_ID: smoketest
+      R2_SECRET_ACCESS_KEY: smoketest-secret
+      R2_ENDPOINT: http://s3:9000
+      R2_BUCKET: smoke
+      BACKUP_PREFIX: smoke
