@@ -82,4 +82,5 @@ fun Application.module(ctx: AppContext) {
     openApiRoutes()
     authRoutes(ctx)
     catalogRoutes(ctx)
+    userDataRoutes(ctx)
 }

@@ -9,6 +9,8 @@ import dev.revolutions.server.CatalogStore.queueImport
 import dev.revolutions.server.CatalogStore.toChannel
 import dev.revolutions.server.CatalogStore.toJob
 import dev.revolutions.server.CatalogStore.upsertChannel
+import dev.revolutions.server.UserStore.followChannel
+import dev.revolutions.server.UserStore.unfollowChannel
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.auth.authenticate
@@ -249,7 +251,7 @@ fun Application.catalogRoutes(ctx: AppContext) = routing {
             }
             val job = ctx.db.tx {
                 lockCatalog()
-                update("insert into user_channels (user_id, channel_id, added_at) values (?, ?, ?) on conflict do nothing", user.id, channel.id, now)
+                followChannel(user.id, channel.id, now)
                 if (!channel.backfillDone) queueImport(channel.id, user.id, now) else null
             }
             val fresh = ctx.db.tx { channel(channel.id)!! }
@@ -270,14 +272,14 @@ fun Application.catalogRoutes(ctx: AppContext) = routing {
         get("/me/channels") {
             val user = call.caller.user
             call.respond(ctx.db.tx {
-                query("select c.* from channels c join user_channels uc on uc.channel_id = c.id where uc.user_id = ? order by c.title", user.id) { it.toChannel().dto() }
+                query("select c.* from channels c join user_channels uc on uc.channel_id = c.id where uc.user_id = ? and not uc.deleted order by c.title", user.id) { it.toChannel().dto() }
             })
         }
 
         delete("/me/channels/{id}") {
             val user = call.caller.user
-            val removed = ctx.db.tx { update("delete from user_channels where user_id = ? and channel_id = ?", user.id, call.parameters["id"]) }
-            if (removed == 0) throw ApiException(HttpStatusCode.NotFound, "not_found")
+            val removed = ctx.db.tx { unfollowChannel(user.id, call.parameters["id"].orEmpty(), ctx.clock.instant()) }
+            if (!removed) throw ApiException(HttpStatusCode.NotFound, "not_found")
             call.respond(HttpStatusCode.NoContent)
         }
 
@@ -299,7 +301,7 @@ fun Application.catalogRoutes(ctx: AppContext) = routing {
 }
 
 private fun Tx.libraryPage(userId: UUID, since: Long, only: String?, limit: Int): LibraryPage {
-    val channelFilter = "channel_id in (select channel_id from user_channels where user_id = ?)" + if (only != null) " and channel_id = ?" else ""
+    val channelFilter = "channel_id in (select channel_id from user_channels where user_id = ? and not deleted)" + if (only != null) " and channel_id = ?" else ""
     val params = listOfNotNull<Any>(userId, only)
     val videos = query(
         "select * from videos where seq > ? and $channelFilter order by seq limit ?",

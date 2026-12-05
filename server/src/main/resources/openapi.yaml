@@ -85,6 +85,66 @@ paths:
       responses:
         "200": { description: The user, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
         "401": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Delete the caller's account, all of their data and their invite
+      description: |
+        The email is typed again to confirm. Coming back needs a new invite. The only admin can't
+        delete themselves (400 last_admin). Signs the web out (clears the refresh cookie).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DeleteAccountRequest" } } }
+      responses:
+        "204": { description: Deleted }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /me/sync:
+    get:
+      summary: The caller's own rows changed since a cursor
+      description: |
+        Start with since=0 and keep the returned cursor. While `more` is true, call again with
+        the new cursor straight away. Deleted rows come with `deleted: true`; from 0 they're
+        left out, since a new device has nothing to delete.
+      parameters:
+        - { name: since, in: query, schema: { type: string, default: "0" } }
+        - { name: limit, in: query, schema: { type: integer, default: 1000, minimum: 1, maximum: 5000 } }
+      responses:
+        "200": { description: Changes, oldest first, content: { application/json: { schema: { $ref: "#/components/schemas/SyncPage" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Upload what this device changed
+      description: |
+        Per row, the newest `updatedAt` wins; times later than the server's clock count as now.
+        A deleted loop or history entry stays deleted. Uploading the same changes twice is
+        harmless. Rows the server refuses are listed in `rejected`; the rest are stored. Then
+        pull with your cursor to get the merged state, your own rows included.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SyncChanges" } } }
+      responses:
+        "200": { description: Stored, content: { application/json: { schema: { $ref: "#/components/schemas/SyncResult" } } } }
+        "413": { description: More than 5000 changes at once (too_many_changes), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /me/history:
+    delete:
+      summary: Empty the caller's history
+      description: Resume points stay, so videos still pick up where they were left.
+      responses:
+        "204": { description: Emptied }
+
+  /me/history/{videoId}:
+    delete:
+      summary: Take one video out of the caller's history
+      parameters:
+        - { name: videoId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /me/export:
+    get:
+      summary: All of the caller's data as one JSON file
+      responses:
+        "200": { description: The export, as an attachment, content: { application/json: { schema: { $ref: "#/components/schemas/Export" } } } }
 
   /me/devices:
     get:
@@ -557,3 +617,130 @@ components:
         olderThanRefresh: { type: integer, description: Videos past the 25-day refresh mark }
         olderThanHardStop: { type: integer, description: Videos past 30 days; should always be 0 }
         activeImports: { type: integer }
+
+    SyncChannel:
+      type: object
+      required: [channelId, updatedAt]
+      description: A channel in the user's library. Adding one the catalog lacks is refused (not_in_catalog); use POST /channels.
+      properties:
+        channelId: { type: string }
+        deleted: { type: boolean, default: false }
+        addedAt: { type: [string, "null"], format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    SyncVideoState:
+      type: object
+      required: [videoId, updatedAt]
+      properties:
+        videoId: { type: string }
+        favorite: { type: boolean, default: false }
+        userKind: { type: [string, "null"], enum: [tutorial, other, null], description: Overrides the catalog's kind }
+        userTrick: { type: [string, "null"], description: "Null: from the title. Empty: not one trick." }
+        resumeSec: { type: [number, "null"] }
+        lastPlayedAt: { type: [string, "null"], format: date-time, description: Set while in the history }
+        updatedAt: { type: string, format: date-time }
+
+    SyncLoop:
+      type: object
+      required: [id, videoId, startSec, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid, description: Made by the client }
+        videoId: { type: string }
+        label: { type: string, default: "", maxLength: 200 }
+        startSec: { type: number, minimum: 0 }
+        endSec: { type: [number, "null"], description: "Null: until the end of the video" }
+        lastRate: { type: [string, "null"], description: A YouTube rate name, or FRAMES }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: [string, "null"], format: date-time }
+        deleted: { type: boolean, default: false }
+        updatedAt: { type: string, format: date-time }
+
+    SyncPlay:
+      type: object
+      required: [id, videoId, startedAt, updatedAt]
+      description: One viewing. Not stored while the keep_history setting is "false".
+      properties:
+        id: { type: string, format: uuid, description: Made by the client }
+        videoId: { type: string }
+        loopId: { type: [string, "null"], format: uuid }
+        startedAt: { type: string, format: date-time }
+        secondsWatched: { type: number, default: 0 }
+        speed: { type: [string, "null"] }
+        deleted: { type: boolean, default: false }
+        updatedAt: { type: string, format: date-time }
+
+    SyncAlias:
+      type: object
+      required: [key, name, updatedAt]
+      description: Videos whose trick key is `key` show under `name`.
+      properties:
+        key: { type: string }
+        name: { type: string }
+        deleted: { type: boolean, default: false }
+        updatedAt: { type: string, format: date-time }
+
+    SyncHiddenElement:
+      type: object
+      required: [element, updatedAt]
+      properties:
+        element: { type: string }
+        deleted: { type: boolean, default: false, description: "true: shown again" }
+        updatedAt: { type: string, format: date-time }
+
+    SyncSetting:
+      type: object
+      required: [key, updatedAt]
+      properties:
+        key: { type: string, enum: [theme, default_speed, frame_step, keep_history] }
+        value: { type: [string, "null"], description: "theme: System, Light or Dark; frame_step: 1-120; keep_history: true or false; null: the default" }
+        updatedAt: { type: string, format: date-time }
+
+    SyncChanges:
+      type: object
+      properties:
+        channels: { type: array, items: { $ref: "#/components/schemas/SyncChannel" } }
+        videoStates: { type: array, items: { $ref: "#/components/schemas/SyncVideoState" } }
+        loops: { type: array, items: { $ref: "#/components/schemas/SyncLoop" } }
+        history: { type: array, items: { $ref: "#/components/schemas/SyncPlay" } }
+        aliases: { type: array, items: { $ref: "#/components/schemas/SyncAlias" } }
+        hiddenElements: { type: array, items: { $ref: "#/components/schemas/SyncHiddenElement" } }
+        settings: { type: array, items: { $ref: "#/components/schemas/SyncSetting" } }
+
+    SyncPage:
+      type: object
+      required: [cursor, more, changes]
+      properties:
+        cursor: { type: string, description: Pass as since next time }
+        more: { type: boolean }
+        changes: { $ref: "#/components/schemas/SyncChanges" }
+
+    SyncResult:
+      type: object
+      required: [applied, ignored, rejected]
+      properties:
+        applied: { type: integer }
+        ignored: { type: integer, description: Older than what the server has, or a change to a deleted loop }
+        rejected:
+          type: array
+          items:
+            type: object
+            required: [kind, id, reason]
+            properties:
+              kind: { type: string }
+              id: { type: string }
+              reason: { type: string, description: "e.g. invalid_id, invalid_range, not_yours, not_in_catalog" }
+
+    Export:
+      type: object
+      required: [exportedAt, user, devices, data]
+      properties:
+        exportedAt: { type: string, format: date-time }
+        user: { $ref: "#/components/schemas/User" }
+        devices: { type: array, items: { $ref: "#/components/schemas/Device" } }
+        data: { $ref: "#/components/schemas/SyncChanges" }
+
+    DeleteAccountRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, description: "The account's email, to confirm" }
