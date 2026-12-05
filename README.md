@@ -16,7 +16,7 @@ Everything lives in this repository as folders (#20). The Android app is still a
 |---|---|---|
 | `app/` | The Android app | `./gradlew :app:assembleDebug` (see Setup below) |
 | `core/` | Shared Kotlin, no Android: classifier, trick namer, elements, chapters (#23) | `./gradlew :core:test` |
-| `server/` | Ktor API and import workers (#21) | `./gradlew :server:build` |
+| `server/` | Ktor API and import workers (#21); deploy with `deploy/`, see [docs/SERVER.md](docs/SERVER.md) | `./gradlew :server:build` (needs Docker for its tests) |
 | `web/` | TypeScript web app (#27), outside the Gradle build | `cd web && npm ci && npm run build` |
 | `docs/` | Spec, sideloading guide, screenshots | |
 

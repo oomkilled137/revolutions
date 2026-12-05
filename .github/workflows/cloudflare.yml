@@ -1,0 +1,41 @@
+name: Cloudflare setup
+
+# Runs deploy/cloudflare.sh by hand (Actions -> Cloudflare setup -> Run workflow), using the
+# secrets from #30 instead of a token on your machine. Logs here are public, so the tunnel token
+# is never printed (--no-token): copy it from Zero Trust -> Networks -> Tunnels, or run the
+# script on your own machine to see it.
+#
+# Needs: secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, the repository variable DOMAIN
+# (Settings -> Secrets and variables -> Actions -> Variables), and for staging the secret
+# ACCESS_EMAILS (comma-separated; a secret so the addresses stay private).
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which host to set up
+        type: choice
+        options: [production, staging]
+        default: production
+
+permissions:
+  contents: read
+
+jobs:
+  cloudflare:
+    name: Tunnel, DNS, R2 and Access
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy
+
+      - name: Run deploy/cloudflare.sh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DOMAIN: ${{ vars.DOMAIN }}
+          ACCESS_EMAILS: ${{ secrets.ACCESS_EMAILS }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: deploy/cloudflare.sh "$ENVIRONMENT" --no-token

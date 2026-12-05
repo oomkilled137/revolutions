@@ -1,0 +1,128 @@
+# Running the server
+
+The server is the Ktor API in `server/`, with Postgres, the web app's static files, a Cloudflare Tunnel and a nightly backup job, all in Docker Compose (`deploy/`). The same setup runs production (Oracle Cloud's free Ampere A1, #31), staging (a machine at home, #33) and any other Linux box. See #20 for the plan and #21 for this part.
+
+```
+Android app ─┐                          ┌─ api (Ktor) ── db (Postgres)
+             ├─ Cloudflare ─ tunnel ────┤
+Web app ─────┘   (TLS, DNS)  cloudflared└─ web (Caddy: web app, /api/* -> api)
+                                           backup ── nightly pg_dump -> Cloudflare R2
+```
+
+- **No open ports.** No container publishes a port, and `setup.sh` turns on a firewall that lets nothing in. Traffic arrives through `cloudflared`'s outbound tunnel. SSH goes over Tailscale.
+- **Portable.** Everything a host needs is `deploy/` plus `deploy/.env`. The data is in the nightly backup on R2, and the tunnel means moving machines needs no DNS change. Free-tier accounts can be suspended with little notice, so being able to rebuild a host in under an hour is the plan, not an afterthought (see [Restore](#restore-onto-a-new-host)).
+
+## What's where
+
+| Path | What |
+|---|---|
+| `server/` | The Ktor API (`dev.revolutions.server`), its migrations (`src/main/resources/db/migration`) and `Dockerfile` |
+| `core/` | The classifier, trick namer, elements and chapter parser, shared with the app (#23) |
+| `deploy/compose.yml` | The services: `db`, `api`, `web`, `cloudflared`, `backup` |
+| `deploy/.env.example` | Every setting, and which issue each value comes from |
+| `deploy/setup.sh` | Sets up a fresh Ubuntu host: Docker, firewall, update timer, start |
+| `deploy/cloudflare.sh` | Creates a host's tunnel, DNS records, R2 bucket and (for staging) Access app |
+| `deploy/backup/` | The backup image: `backup.sh` (nightly, or `now`, or `list`) and `restore.sh` |
+| `deploy/web/` | The web container's `Caddyfile`, and a placeholder page until the web app (#27) lands |
+| `deploy/smoke-test.sh` | Brings the stack up locally and checks health, the web proxy, backup and restore |
+
+## Images and deploys
+
+`.github/workflows/server.yml` runs when `server/`, `core/`, `deploy/` or the Gradle build changes. It runs the tests and the smoke test, then publishes two images to GHCR for `linux/arm64` and `linux/amd64`:
+
+- `ghcr.io/oomkilled137/revolutions-server`
+- `ghcr.io/oomkilled137/revolutions-backup`
+
+A push to `main` is tagged `latest`, which is what production runs. A push to any other branch is tagged `branch-<name>`, for trying it on staging. Every image is also tagged `sha-<commit>`. Server builds never make a GitHub Release, because Releases are only for the APK and Obtainium installs from them (#35).
+
+Each host runs a systemd timer (`revolutions-update.timer`, installed by `setup.sh`) every 5 minutes. It pulls the checkout's branch (for changes to `deploy/` itself), pulls the images named in `.env`, and runs `docker compose up -d`, which recreates only the services whose image or settings changed. So merging to `main` deploys to production within about 5 minutes, and a web-only change doesn't restart the API.
+
+**GHCR visibility:** packages created by Actions start out private. Either make both packages public (GitHub → your profile → Packages → the package → Package settings → Change visibility), or put a GitHub token with `read:packages` in the host's `.env` (`GHCR_USER`, `GHCR_TOKEN`).
+
+To try a branch on staging, set `SERVER_TAG=branch-<name>` in staging's `.env` and run `sudo revolutions-update`. Set it back to `latest` afterwards.
+
+## Set up a host
+
+You need: a Cloudflare account with the domain on it, and an API token (#30), and a fresh Ubuntu 22.04 or 24.04 machine (#31 or #33) joined to Tailscale.
+
+1. **Cloudflare, once per host**, on your own machine (it reads the token from your shell):
+   ```sh
+   export CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... DOMAIN=example.com
+   deploy/cloudflare.sh production
+   # staging: ACCESS_EMAILS=you@example.com deploy/cloudflare.sh staging
+   ```
+   It prints the host's `TUNNEL_TOKEN` and, for production, the `R2_ENDPOINT`. Then create an R2 API token with Object Read & Write on `revolutions-backups` (R2 → Manage API tokens). If you'd rather not handle the token locally, put it in the repository secrets and run the **Cloudflare setup** workflow from the Actions tab. That run doesn't print the tunnel token, because Actions logs are public here; copy it from Zero Trust → Networks → Tunnels instead.
+2. **On the host:**
+   ```sh
+   sudo git clone https://github.com/oomkilled137/revolutions.git /opt/revolutions
+   sudo /opt/revolutions/deploy/setup.sh       # creates deploy/.env and stops
+   sudoedit /opt/revolutions/deploy/.env       # fill it in: tunnel token, R2, Google, admin email
+   sudo /opt/revolutions/deploy/setup.sh       # installs and starts everything
+   ```
+   For staging, also set `BACKUP_PREFIX=staging` in `.env`, so its backups don't mix with production's.
+   `setup.sh` refuses to turn on the firewall until Tailscale is up, so you can't lock yourself out of SSH. Pass `--allow-public-ssh` to keep port 22 open while you set Tailscale up, then run it again without the flag.
+3. **Check:** `https://api.<domain>/health` answers `{"status":"ok","database":"ok",...}`. Nothing answers on the machine's public IP. In Oracle's console, also remove the security list's ingress rules (#31).
+
+## Day to day
+
+Run these in `/opt/revolutions/deploy` (with `sudo`, or as a user in the `docker` group):
+
+| Task | Command |
+|---|---|
+| What's running | `docker compose ps` |
+| Logs | `docker compose logs -f api` (or `web`, `backup`, `cloudflared`, `db`) |
+| Update now | `sudo revolutions-update` |
+| Restart the API | `docker compose restart api` |
+| Back up now | `docker compose exec backup backup.sh now` |
+| List backups | `docker compose exec backup backup.sh list` |
+| Database shell | `docker compose exec db psql -U revolutions` |
+| Change a setting | edit `.env`, then `docker compose up -d` |
+| Change the YouTube key | edit `YOUTUBE_API_KEY` in `.env`, then `docker compose up -d api`; no app update needed |
+
+**Migrations** (`server/src/main/resources/db/migration/V<n>__<name>.sql`) run when the API starts, before it serves anything. Never edit one that has been deployed; add a new one.
+
+## Backups
+
+The `backup` container runs `pg_dump` every night at `BACKUP_TIME` (UTC, default 03:30). It streams a compressed custom-format dump to `r2:revolutions-backups/<BACKUP_PREFIX>/revolutions-<time>.dump` and deletes dumps older than `BACKUP_KEEP_DAYS` (default 30). If you set `BACKUP_PING_URL`, for example a free healthchecks.io check, it's called after each successful backup, so a missed night alerts you. The R2 keys are only in `.env`, and the bucket is private.
+
+## Restore onto a new host
+
+Use this when production is gone, or for the restore drill (#33). The goal is a working copy in under an hour.
+
+1. Set up the new host as in [Set up a host](#set-up-a-host), with the same `.env` values: the same `POSTGRES_PASSWORD` isn't needed, but the same R2 keys and `BACKUP_PREFIX` are. Use the tunnel token of the environment the host should serve. To replace production, use production's token; the tunnel moves with it, so DNS doesn't change.
+2. Stop the API so nothing writes during the restore, then restore the newest backup (or name one from `backup.sh list`):
+   ```sh
+   cd /opt/revolutions/deploy
+   docker compose stop api
+   docker compose exec backup restore.sh                # newest
+   # docker compose exec backup restore.sh revolutions-20270101T033000Z.dump
+   docker compose start api
+   ```
+3. Check `https://api.<domain>/health`. If the old host could come back, stop it (`docker compose down` there), so two hosts don't serve the same tunnel.
+
+To restore production's backup onto staging for a drill, run `restore.sh` on the staging host with `BACKUP_PREFIX=production` set for that one command: `docker compose exec -e BACKUP_PREFIX=production backup restore.sh`.
+
+`deploy/smoke-test.sh` runs this backup → wipe → restore cycle in CI on every server change, against a local S3 server.
+
+## Local development
+
+```sh
+./gradlew :server:test                 # needs Docker: tests start Postgres with Testcontainers
+deploy/smoke-test.sh                   # the whole stack, then tears it down
+```
+
+To keep the stack running locally, run it from `deploy/`. The API is on `localhost:8080` and the web container on `localhost:8081`:
+```sh
+./gradlew :server:installDist
+POSTGRES_PASSWORD=dev TUNNEL_TOKEN=unused docker compose -f compose.yml -f compose.local.yml up -d --build
+```
+
+The server reads its settings from environment variables (`server/src/main/kotlin/dev/revolutions/server/Config.kt`): `PORT`, `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `REVOLUTIONS_VERSION`, and the ones later issues add.
+
+## API
+
+| Endpoint | What |
+|---|---|
+| `GET /health` | `200 {"status":"ok","database":"ok","version":"<commit>"}`, or `503` when the database doesn't answer |
+
+Errors are JSON: `{"error":"not_found","message":"..."}`. The web app calls the same endpoints under `app.<domain>/api/`, which the web container proxies to the API.
