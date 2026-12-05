@@ -36,6 +36,7 @@ services:
       DATABASE_URL: jdbc:postgresql://db:5432/revolutions
       DATABASE_USER: revolutions
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      TOKEN_SECRET: ${TOKEN_SECRET:?set TOKEN_SECRET in .env (setup.sh generates it)}
       GOOGLE_WEB_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}
       GOOGLE_ANDROID_CLIENT_ID: ${GOOGLE_ANDROID_CLIENT_ID:-}
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}

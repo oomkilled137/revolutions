@@ -79,9 +79,11 @@ env_file="$deploy_dir/.env"
 if [ ! -f "$env_file" ]; then
   cp "$deploy_dir/.env.example" "$env_file"
   chmod 600 "$env_file"
-  sed -i "s|^POSTGRES_PASSWORD=$|POSTGRES_PASSWORD=$(openssl rand -hex 32)|" "$env_file"
+  for name in POSTGRES_PASSWORD TOKEN_SECRET; do
+    sed -i "s|^$name=$|$name=$(openssl rand -hex 32)|" "$env_file"
+  done
   cat <<MSG
-Created $env_file with a generated database password.
+Created $env_file with a generated database password and token secret.
 Fill in the rest (the values from #30, #31 and #32; each line says where it comes from), then run
 this script again:
     sudoedit $env_file
@@ -89,7 +91,14 @@ MSG
   exit 0
 fi
 chmod 600 "$env_file"
-missing=$(grep -E '^(POSTGRES_PASSWORD|TUNNEL_TOKEN)=$' "$env_file" | cut -d= -f1 || true)
+# Secrets added by later versions of .env.example: generate them in an existing .env too.
+for name in POSTGRES_PASSWORD TOKEN_SECRET; do
+  if ! grep -qE "^$name=" "$env_file"; then echo "$name=" >> "$env_file"; fi
+  if grep -qE "^$name=$" "$env_file"; then
+    sed -i "s|^$name=$|$name=$(openssl rand -hex 32)|" "$env_file" && echo "Generated $name in .env"
+  fi
+done
+missing=$(grep -E '^(POSTGRES_PASSWORD|TOKEN_SECRET|TUNNEL_TOKEN)=$' "$env_file" | cut -d= -f1 || true)
 [ -z "$missing" ] || { echo "Set these in $env_file first: $missing" >&2; exit 1; }
 for name in R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ENDPOINT YOUTUBE_API_KEY GOOGLE_WEB_CLIENT_ID ADMIN_EMAIL; do
   grep -qE "^$name=.+" "$env_file" || echo "Note: $name is empty in .env; the features that need it won't work yet."

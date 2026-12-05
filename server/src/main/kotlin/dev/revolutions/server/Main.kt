@@ -24,8 +24,10 @@ private val log = LoggerFactory.getLogger("dev.revolutions.server")
 fun main() {
     val config = Config.fromEnv()
     val db = Database.connect(config.databaseUrl, config.databaseUser, config.databasePassword)
+    val ctx = AppContext(config, db, NimbusGoogleVerifier(config.googleClientIds))
+    if (config.googleClientIds.isEmpty()) log.warn("GOOGLE_WEB_CLIENT_ID isn't set: nobody can sign in")
     log.info("Revolutions server {} listening on {}", config.version, config.port)
-    embeddedServer(Netty, port = config.port) { module(config, db) }.start(wait = true)
+    embeddedServer(Netty, port = config.port) { module(ctx) }.start(wait = true)
 }
 
 /** A JSON error body: `{"error": "not_found", "message": "…"}`. */
@@ -41,7 +43,7 @@ val ApiJson = Json {
     explicitNulls = false
 }
 
-fun Application.module(config: Config, db: Database) {
+fun Application.module(ctx: AppContext) {
     install(ContentNegotiation) { json(ApiJson) }
     install(Compression) { gzip() }
     // Requests arrive through cloudflared (and Caddy for the web app); trust their headers for
@@ -59,5 +61,8 @@ fun Application.module(config: Config, db: Database) {
         }
         status(HttpStatusCode.NotFound) { call, status -> call.respond(status, ApiError("not_found")) }
     }
-    healthRoutes(config, db)
+    installAuth(ctx)
+    healthRoutes(ctx.config, ctx.db)
+    openApiRoutes()
+    authRoutes(ctx)
 }
