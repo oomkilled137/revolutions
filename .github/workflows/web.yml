@@ -1,0 +1,63 @@
+name: Web CI
+
+# Builds and tests the web app (web/, #27). Only web/ changes run it. The web app is deployed,
+# never published as a GitHub Release: Releases are only for the APK, which Obtainium installs
+# from (#35, docs/SIDELOADING.md).
+on:
+  push:
+    paths: &web-paths
+      - "web/**"
+      - ".github/workflows/web.yml"
+      - ".github/scripts/release-guard.sh"
+      - "!**.md"
+  pull_request:
+    paths: *web-paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and test the web app
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # The web app is filled in by #27; until then there's nothing to build.
+      - name: Build and test
+        working-directory: web
+        run: |
+          if [ -f package.json ]; then
+            npm ci
+            npm run build
+            npm test
+          else
+            echo "web/ has no package.json yet (#27); skipping."
+          fi
+
+  release-guard:
+    name: Obtainium release guard
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Check the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-guard.sh
