@@ -9,6 +9,19 @@ Collects yoyo tutorial videos from YouTube channels in one Android app, with A-B
 
 More screenshots are in [docs/screenshots](docs/screenshots). See [docs/SPEC.md](docs/SPEC.md) for the spec, data model and phased plan.
 
+## Repository layout
+Everything lives in this repository as folders (#20). The Android app is still a complete app on its own: it talks to YouTube directly and keeps its data on the phone. The server and web app are being built alongside it, and the published APK won't change to use them until they're ready.
+
+| Folder | What it is | Build it with |
+|---|---|---|
+| `app/` | The Android app | `./gradlew :app:assembleDebug` (see Setup below) |
+| `core/` | Shared Kotlin, no Android: classifier, trick namer, elements, chapters (#23) | `./gradlew :core:test` |
+| `server/` | Ktor API and import workers (#21) | `./gradlew :server:build` |
+| `web/` | TypeScript web app (#27), outside the Gradle build | `cd web && npm ci && npm run build` |
+| `docs/` | Spec, sideloading guide, screenshots | |
+
+`settings.gradle.kts` includes `app`, `core` and `server`. Work happens on short-lived branches off `main`, so one pull request can change the server and both clients together.
+
 ## Install on a phone
 
 See [docs/SIDELOADING.md](docs/SIDELOADING.md): install with [Obtainium](https://github.com/ImranR98/Obtainium) from this repo's Releases (updates in one tap), or download the APK by hand. Every merge to `main` publishes a release.
@@ -22,7 +35,17 @@ See [docs/SIDELOADING.md](docs/SIDELOADING.md): install with [Obtainium](https:/
 On first launch nothing is imported: the app opens the channel picker (**Sources**), where you tick the built-in channels you want (`BUILT_IN_CHANNELS` in `data/Repository.kt`) or search for any other channel. The library refreshes on app start and with pull-to-refresh; there's no background sync.
 
 ## CI
-GitHub Actions (`.github/workflows/android.yml`) builds the debug APK on every push and pull request that changes code (changes to only Markdown files or `docs/` skip it, to save Actions minutes).
+Each part has its own GitHub Actions workflow, run only when its folders change, to save Actions minutes. Changes to only Markdown files or `docs/` run none of them.
+
+| Workflow | Runs when these change | Does |
+|---|---|---|
+| `android.yml` | `app/`, `core/`, the Gradle build (`gradle/`, `*.gradle.kts`, `gradle.properties`, `gradlew`) | Builds the APK; releases it from `main`, prereleases it from other branches |
+| `server.yml` | `server/`, `core/`, `deploy/`, the Gradle build | Builds and tests the server; publishes its images to GHCR, never as a Release |
+| `web.yml` | `web/` | Builds and tests the web app; it's deployed, never released |
+
+Every workflow ends with the **Obtainium release guard** (`.github/scripts/release-guard.sh`): it fails the run if the newest release isn't a `v0.1.<number>` release with exactly one APK, because Obtainium installs whatever that release holds. See [docs/SIDELOADING.md](docs/SIDELOADING.md#for-maintainers-how-releases-are-made).
+
+The APK workflow (`android.yml`) builds the debug APK on every push and pull request that changes it:
 - **Releases:** on a push to `main` the workflow also publishes a GitHub Release (`v0.1.<commit count>`) with the signed APK, which Obtainium installs from.
 - **Test builds:** a push to any other branch publishes a prerelease (`v0.1.<commit count>-<branch>`) to try on a phone before merging; each branch keeps only its newest, and they're deleted with the branch. See [docs/SIDELOADING.md](docs/SIDELOADING.md#test-builds-from-a-branch).
 - **Download the APK:** open the run under the repo's **Actions** tab and grab the `revolutions-debug-apk` artifact at the bottom of the summary page (it's a zip containing `app-debug.apk`). Lint runs too, but doesn't fail the build yet; its report is the `lint-report` artifact.

@@ -1,19 +1,27 @@
 name: Android CI
 
-# Docs-only changes (Markdown, docs/, screenshots) don't build, to save Actions minutes. A
-# push to main that changes only docs therefore makes no release, which is fine: the app
-# didn't change.
+# Builds only when something that goes into the APK changes (#35): the app, the shared core
+# module, or the Gradle build. Server-only (server/, deploy/) and web-only (web/) changes run
+# their own workflows instead, so they never publish an identical APK. Docs-only changes
+# (Markdown, docs/, screenshots) build nothing. A push to main that changes none of these
+# therefore makes no release, which is fine: the app didn't change. The commit count still
+# goes up, so the next APK skips numbers, which Obtainium and Android accept.
 on:
   push:
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "LICENSE"
+    paths: &apk-paths
+      - "app/**"
+      - "core/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - "gradlew"
+      - "gradlew.bat"
+      - ".github/workflows/android.yml"
+      - ".github/scripts/release-guard.sh"
+      - "!**.md"
   pull_request:
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "LICENSE"
+    paths: *apk-paths
 
 permissions:
   contents: read
@@ -187,3 +195,22 @@ jobs:
             --prerelease \
             --title "Revolutions $version (test build from $BRANCH)" \
             --notes "Test build from branch \`$BRANCH\` at $GITHUB_SHA. Not a release: it's replaced by the branch's next push and deleted with the branch."
+
+  # After anything that may have published, check that Obtainium still sees a proper APK
+  # release as the newest one (.github/scripts/release-guard.sh). It runs on pull requests too,
+  # and in the server and web workflows, so nothing can break updates unnoticed.
+  release-guard:
+    name: Obtainium release guard
+    needs: [release, prerelease]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Check the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-guard.sh

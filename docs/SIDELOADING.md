@@ -71,9 +71,21 @@ Google Play Protect may warn that the app is from an unknown developer or offer 
 
 ## For maintainers: how releases are made
 
-`.github/workflows/android.yml` builds the APK on every push and pull request that changes more than docs (changes to only Markdown files or `docs/` don't run it). On a push to `main` its **release** job also publishes a GitHub Release:
+`.github/workflows/android.yml` builds the APK on every push and pull request that changes the app, the shared `core/` module or the Gradle build (changes to only Markdown files, `docs/`, `server/` or `web/` don't run it). On a push to `main` its **release** job also publishes a GitHub Release:
 
 - The version is `0.1.<commit count>` (see `app/build.gradle.kts`), so each release is newer than the last. Android needs a higher `versionCode` to update, and Obtainium compares the release tag (`v0.1.<count>`) with the installed version.
 - The APK is signed with the shared key from the `SIGNING_KEYSTORE_B64` secret, so every release installs over the previous one.
 - A push to any other branch publishes a **prerelease** instead, tagged `v0.1.<count>-<branch>` (the branch name lowercased, other characters turned into dashes, at most 40 characters), with the same suffix on the app's `versionName`. Obtainium and `releases/latest` skip prereleases unless asked. Publishing deletes the branch's older prereleases, and `.github/workflows/prerelease-cleanup.yml` deletes the rest (with their tags) when the branch is deleted.
 - The YouTube API key comes from the `YOUTUBE_API_KEY` secret and is built into the APK. It's restricted to the YouTube Data API v3. Moving it to a small server so it isn't in the APK is planned ([#8](https://github.com/oomkilled137/revolutions/issues/8)).
+
+### Keeping Obtainium working with the server and web app
+
+Everyone who installed through Obtainium follows `https://github.com/oomkilled137/revolutions` with default settings. Obtainium takes the newest GitHub Release that isn't a prerelease, installs its APK, and compares the release tag with the installed `versionName`. The server (`server/`) and web app (`web/`) live in the same repository, so these rules keep them from breaking updates for every existing install (#35):
+
+- **Only the APK makes GitHub Releases.** The server is published as container images on GHCR (optionally with a plain git tag `server-<version>`, never a Release). The web app is deployed, not released. A server or web Release would become the newest release, with no APK, and Obtainium would show an error or no update.
+- **The APK release format never changes:** tag `v0.1.<commit count>`, title `Revolutions 0.1.<count>`, exactly one asset `revolutions-0.1.<count>.apk`, and nothing else attached. Branch prereleases stay `v0.1.<count>-<branch>`.
+- **Versions only go up.** `versionCode` is the commit count of the whole repository. Server-only or web-only commits make the next APK skip numbers, which is fine; the number never goes down.
+- **Path filters:** `android.yml` runs only when `app/`, `core/` or the Gradle build changes, so a server-only change doesn't publish an identical APK. `server.yml` and `web.yml` run on their own folders.
+- **The signing key and `applicationId` (`dev.revolutions`) never change.** Either would make updates fail ("App not installed") for everyone.
+- **The guard:** `.github/scripts/release-guard.sh` runs at the end of all three workflows. It fails the run loudly if the newest non-prerelease release isn't tagged `v0.1.<number>` with exactly one asset `revolutions-0.1.<number>.apk`, if GitHub's "latest release" is a different release, or if an older release has a higher number. If it fails, fix the releases by hand straight away (delete the stray release, or mark it as a prerelease), before Obtainium users check for updates.
+
