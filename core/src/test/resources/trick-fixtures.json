@@ -1,0 +1,36 @@
+{
+  "_comment": "Shared by core's TrickFixturesTest and the web app's tricks.test.ts, so the web's port of TrickNamer.normalize/styleOf and TrickGrouping.displayName can't drift from core. Add cases when either changes.",
+  "normalize": [
+    ["Eli Hops", "eli hop"],
+    ["The Trapeze", "trapeze"],
+    ["Rock & Roll", "rock and roll"],
+    ["Brent's Stall", "brent stall"],
+    ["Kamikaze 2", "kamikaze two"],
+    ["Split the Atom!", "split atom"],
+    ["Boingy-Boing", "boingy boing"],
+    ["Cross", "cross"],
+    ["Gyroscopic Flops", "gyroscopic flop"],
+    ["Hidden Mount", "hidden mount"],
+    ["Black Hops", "black hop"],
+    ["Chopsticks", "chopstick"],
+    ["Bus", "bus"],
+    ["Iris", "iris"],
+    ["A 1.5 Mount", "one five mount"],
+    ["Mach 5 (12)", "mach five 12"],
+    ["Tutorial’s Corner", "tutorial corner"]
+  ],
+  "styleOf": [
+    ["Trapeze Tutorial", "1A"],
+    ["5A Freehand Basics", "5A"],
+    ["Learn a 2a loop trick", "2A"],
+    ["Offstring Whip", "4A"],
+    ["Counterweight Shoot the Moon", "5A"],
+    ["3A Two Handed", "3A"]
+  ],
+  "displayName": [
+    [["eli hops", "Eli Hops", "eli hops"], "Eli Hops"],
+    [["trapeze", "trapeze"], "Trapeze"],
+    [["split the atom", "Split The Atom", "Split the Atom", "Split the Atom"], "Split the Atom"],
+    [["kwyjibo"], "Kwyjibo"]
+  ]
+}

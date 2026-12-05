@@ -1,0 +1,28 @@
+{
+  "name": "revolutions-web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "gen": "openapi-typescript ../server/src/main/resources/openapi.yaml -o src/lib/api-types.ts",
+    "dev": "npm run gen && vite",
+    "build": "npm run gen && svelte-check --fail-on-warnings && vite build",
+    "preview": "vite preview",
+    "test": "npm run gen && vitest run"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tsconfig/svelte": "^5.0.4",
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^26.1.0",
+    "openapi-typescript": "^7.13.0",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.3.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "idb": "^8.0.4"
+  }
+}
