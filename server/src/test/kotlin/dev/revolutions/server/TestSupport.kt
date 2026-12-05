@@ -105,10 +105,21 @@ object FakeGoogle {
     }
 }
 
-class TestEnv(val builder: ApplicationTestBuilder, val db: Database, val ctx: AppContext, val clock: TestClock) {
+class TestEnv(val builder: ApplicationTestBuilder, val db: Database, val ctx: AppContext, val clock: TestClock, val youtube: FakeYouTube) {
     val client: HttpClient = builder.createClient { install(ContentNegotiation) { json(ApiJson) } }
 
     /** Signs in on Android (invites the email first unless [invite] is false). */
+    /**
+     * Sends [t]'s access token, re-signed at the test clock's time for the same session: tests
+     * that move the clock days ahead would otherwise send expired tokens. The session itself is
+     * still checked, so a revoked or expired session fails as it would for a real client.
+     */
+    fun HttpRequestBuilder.auth(t: TokenResponse) {
+        val claims = com.auth0.jwt.JWT.decode(t.accessToken)
+        val session = java.util.UUID.fromString(claims.getClaim(TokenService.SESSION_CLAIM).asString())
+        bearerAuth(ctx.tokens.accessToken(java.util.UUID.fromString(claims.subject), session))
+    }
+
     suspend fun signIn(email: String, invite: Boolean = true, device: String = "android"): TokenResponse {
         if (invite && email != ADMIN_EMAIL) ctx.db.tx { update("insert into invites (email) values (?) on conflict do nothing", email) }
         val r = signInRaw(email, device)
@@ -123,17 +134,17 @@ class TestEnv(val builder: ApplicationTestBuilder, val db: Database, val ctx: Ap
         }
 }
 
-fun HttpRequestBuilder.auth(t: TokenResponse) = bearerAuth(t.accessToken)
 
-/** A Ktor test app on a fresh database. */
-fun withServer(config: Config = testConfig(), block: suspend TestEnv.() -> Unit) {
+/** A Ktor test app on a fresh database, with a fake Google and a fake YouTube. */
+fun withServer(config: Config = testConfig(), quota: QuotaLimits = QuotaLimits(), block: suspend TestEnv.() -> Unit) {
     val db = TestPostgres.freshDatabase()
     val clock = TestClock()
-    val ctx = AppContext(config, db, FakeGoogle.verifier, clock)
+    val youtube = FakeYouTube()
+    val ctx = AppContext(config, db, FakeGoogle.verifier, youtube, clock, quota)
     try {
         testApplication {
             application { module(ctx) }
-            TestEnv(this, db, ctx, clock).block()
+            TestEnv(this, db, ctx, clock, youtube).block()
         }
     } finally {
         db.close()

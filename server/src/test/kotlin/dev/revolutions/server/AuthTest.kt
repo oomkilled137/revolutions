@@ -3,6 +3,7 @@ package dev.revolutions.server
 import io.ktor.client.call.body
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
@@ -116,7 +117,8 @@ class AuthTest {
     @Test fun accessTokensExpireAndRefreshTokensSlide() = withServer {
         val t = signIn("friend@example.com")
         clock.advance(Duration.ofMinutes(16))
-        assertEquals(HttpStatusCode.Unauthorized, me(t).status)
+        // The raw token: auth() would re-sign it at the clock's time.
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/me") { bearerAuth(t.accessToken) }.status)
 
         // Used every 80 days, a refresh token never runs out.
         var token = t.refreshToken!!

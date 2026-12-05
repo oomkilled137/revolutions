@@ -1,7 +1,7 @@
 package dev.revolutions.ui
 
-import androidx.activity.compose.BackHandler
 import android.content.SharedPreferences
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -29,8 +29,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import dev.revolutions.core.STARTER_CHANNEL
 import kotlinx.coroutines.delay
-import dev.revolutions.data.STARTER_CHANNEL
 
 /**
  * The first-run tour. Each step highlights one real control and waits for the user to use it;

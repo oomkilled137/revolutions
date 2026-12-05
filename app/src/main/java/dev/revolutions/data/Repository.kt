@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.core.content.edit
 import dev.revolutions.BuildConfig
+import dev.revolutions.core.BuiltInChannel
 import dev.revolutions.core.ChapterParser
 import dev.revolutions.core.Classifier
 import dev.revolutions.core.Elements
@@ -21,29 +22,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-
-/** A channel offered on the Sources screen. Nothing is imported until the user ticks it. */
-data class BuiltInChannel(val handle: String, val name: String)
-
-/**
- * Built-in channels, by @handle. Ticking one resolves it with channels.list?forHandle (1 unit)
- * and imports its uploads. App updates can add entries here; nothing is imported automatically.
- */
-val BUILT_IN_CHANNELS = listOf(
-    BuiltInChannel("@yoyostorerewind", "Yo-Yo Store REWIND"),
-    BuiltInChannel("@g2jake", "Jacob Gross"),
-    BuiltInChannel("@yotricks", "YoTricks"),
-    BuiltInChannel("@mrmatio", "mrmatio"),
-    BuiltInChannel("@offsetyoyo", "OFFSET yoyo"),
-    BuiltInChannel("@noel_vermillion", "Noel Vermillion"),
-    BuiltInChannel("@Junyilin", "Junyi Lin"),
-    BuiltInChannel("@docpop", "Doc Pop"),
-    BuiltInChannel("@slusnynet", "SLUSNY yoyoshop"),
-    BuiltInChannel("@yoyorecreation", "Yoyorecreation"),
-)
-
-/** The channel the first-run tutorial adds: the smallest built-in (about 100 videos), mostly tutorials. */
-val STARTER_CHANNEL = BUILT_IN_CHANNELS.first { it.handle == "@Junyilin" }
 
 /** What the background sync is doing, for the library's status line. */
 data class SyncStatus(

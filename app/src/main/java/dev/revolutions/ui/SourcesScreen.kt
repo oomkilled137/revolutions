@@ -1,8 +1,11 @@
 package dev.revolutions.ui
 
+import android.content.Intent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ExpandLess
@@ -12,24 +15,21 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.revolutions.data.BUILT_IN_CHANNELS
-import dev.revolutions.data.BuiltInChannel
-import dev.revolutions.data.STARTER_CHANNEL
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.core.net.toUri
+import dev.revolutions.core.BUILT_IN_CHANNELS
+import dev.revolutions.core.BuiltInChannel
+import dev.revolutions.core.STARTER_CHANNEL
 import dev.revolutions.data.ChannelItem
 import dev.revolutions.data.ChannelSummary
-import dev.revolutions.data.Repository
-import kotlinx.coroutines.launch
-import android.content.Intent
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.platform.LocalContext
-import androidx.core.net.toUri
 import dev.revolutions.data.PlaylistItem
+import dev.revolutions.data.Repository
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.launch
 
 /**
  * Adds channels to the library: built-ins, a YouTube search, or a pasted link. Adding imports

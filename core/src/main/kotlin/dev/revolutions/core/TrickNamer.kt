@@ -19,6 +19,9 @@ object TrickNamer {
 
     const val DEFAULT_STYLE = "1A"
 
+    /** Bump whenever the naming rules change, so the server names stored videos again (#24). */
+    const val VERSION = 1
+
     private val teaches = Regex("""\b(tutorials?|how to|breakdown|lessons?|learn)\b|\b(building )?trick #\d+""", RegexOption.IGNORE_CASE)
     private val style = Regex("""\b([1-5])a\b|\b(offstring)\b|\b(counterweight)\b""", RegexOption.IGNORE_CASE)
     private val emoji = Regex("""[\x{1F000}-\x{1FFFF}\x{2600}-\x{27BF}]""")
