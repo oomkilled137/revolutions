@@ -6,6 +6,7 @@
   import { app, type Theme } from '../lib/app.svelte';
   import { ago, dateTime } from '../lib/format';
   import { link } from '../lib/router.svelte';
+  import { SOURCE_URL } from '../lib/source';
   import { SPEEDS } from '../lib/speed';
 
   const FRAME_STEPS = [1, 5, 10, 15, 30];
@@ -133,7 +134,13 @@
   <button class="list-item clickable danger" onclick={() => { deleteEmail = ''; deleteError = null; confirmDelete = true; }} disabled={app.offline}>
     <Icon name="delete" /><div class="text"><div class="body-large">Delete my account</div><div class="body-medium variant">Everything of yours, on every device, at once.</div></div>
   </button>
-  <p class="body-small variant version">Revolutions web {__APP_VERSION__}</p>
+
+  <div class="section-header">About</div>
+  <a class="list-item clickable" href={SOURCE_URL} target="_blank" rel="noopener">
+    <Icon name="code" />
+    <div class="text"><div class="body-large">Source code</div><div class="body-medium variant">Free software under the GNU AGPL v3 or later · version {__APP_VERSION__}</div></div>
+    <Icon name="openInNew" />
+  </a>
 </div>
 
 <Dialog bind:open={confirmSignOut} title="Sign out with unsent changes?">
@@ -170,6 +177,5 @@
   .danger .variant { color: var(--error); opacity: 0.8; }
   .keys { min-height: 0; }
   .error { color: var(--error); }
-  .version { padding: 16px; }
   button.list-item:disabled { opacity: 0.38; cursor: default; }
 </style>

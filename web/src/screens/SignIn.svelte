@@ -2,6 +2,7 @@
   import { ApiError, OfflineError } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import YoyoIcon from '../components/YoyoIcon.svelte';
+  import { SOURCE_URL } from '../lib/source';
 
   /** Google Identity Services, loaded only on this screen. */
   interface Gis {
@@ -78,10 +79,12 @@
     {/if}
     {#if error}<p class="error body-medium" role="alert">{error}</p>{/if}
   </div>
+  <a class="source body-small" href={SOURCE_URL} target="_blank" rel="noopener">Source code · GNU AGPL v3</a>
 </main>
 
 <style>
-  .sign-in { display: grid; place-items: center; min-height: 100vh; padding: 24px; }
+  .source { margin-top: 16px; color: var(--on-surface-variant); }
+  .sign-in { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 24px; }
   .panel { width: min(400px, 100%); padding: 32px 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; border-radius: var(--shape-xl); }
   .logo { color: var(--primary); }
   h1 { margin: 0; }
