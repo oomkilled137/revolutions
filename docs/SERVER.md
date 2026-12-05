@@ -114,15 +114,26 @@ deploy/smoke-test.sh                   # the whole stack, then tears it down
 To keep the stack running locally, run it from `deploy/`. The API is on `localhost:8080` and the web container on `localhost:8081`:
 ```sh
 ./gradlew :server:installDist
-POSTGRES_PASSWORD=dev TUNNEL_TOKEN=unused docker compose -f compose.yml -f compose.local.yml up -d --build
+POSTGRES_PASSWORD=dev TOKEN_SECRET=dev-token-secret-at-least-32-characters TUNNEL_TOKEN=unused docker compose -f compose.yml -f compose.local.yml up -d --build
 ```
 
-The server reads its settings from environment variables (`server/src/main/kotlin/dev/revolutions/server/Config.kt`): `PORT`, `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `REVOLUTIONS_VERSION`, and the ones later issues add.
+The server reads its settings from environment variables (`server/src/main/kotlin/dev/revolutions/server/Config.kt`): `PORT`, `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `REVOLUTIONS_VERSION`, `TOKEN_SECRET`, `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_ANDROID_CLIENT_ID`, `ADMIN_EMAIL`, and the ones later issues add.
 
 ## API
 
-| Endpoint | What |
-|---|---|
-| `GET /health` | `200 {"status":"ok","database":"ok","version":"<commit>"}`, or `503` when the database doesn't answer |
+The API is defined in [`server/src/main/resources/openapi.yaml`](../server/src/main/resources/openapi.yaml), and the server serves it at `/openapi.yaml`. A test fails if a route is missing from it, or if it lists a route that doesn't exist. The web app generates its TypeScript types from it. Errors are JSON: `{"error":"not_found","message":"..."}`. The web app calls the same endpoints under `app.<domain>/api/`, which the web container proxies to the API.
 
-Errors are JSON: `{"error":"not_found","message":"..."}`. The web app calls the same endpoints under `app.<domain>/api/`, which the web container proxies to the API.
+## Accounts and sign-in (#22)
+
+- **Who gets in:** only emails on the invite list, plus `ADMIN_EMAIL`, who needs no invite and becomes an admin on first sign-in. Admins invite, disable and remove people through `/admin/*` (the web app's admin page, #27). Removing an invite or disabling someone signs them out everywhere at once. Removing a user also deletes their invite and all their data.
+- **Sign-in:** the app or browser gets an ID token from Sign in with Google and posts it to `/auth/google`. The server checks it against Google's public keys: signature, issuer, an audience equal to one of our client IDs, expiry and a verified email. Google isn't involved after that.
+- **The server's own tokens:**
+  - **Access token:** a 15-minute JWT signed with `TOKEN_SECRET`. Every request also checks that its device session is live and the user is enabled.
+  - **Refresh token:** random, stored only as a SHA-256 hash, valid for 90 days from its last use and replaced on every use. Presenting a replaced token again signs that device out; within 10 seconds it's treated as two tabs racing and answered with `409 refresh_retry` instead.
+- **Android** gets the refresh token in the response body and keeps it encrypted.
+- **The web** gets it as a `__Host-revolutions_refresh` cookie (`Secure`, `HttpOnly`, `SameSite=Strict`) that scripts can't read: for 90 days, renewed on each refresh, with "Keep me signed in"; without it, until the browser closes.
+- **Devices:** `/me/devices` lists each signed-in device and can sign out one or all of them.
+- **Rate limit:** sign-in and refresh allow 30 requests per 5 minutes per client address. Cloudflare's `CF-Connecting-IP` header identifies the address.
+- **No Cloudflare Access on production:** its own session would expire and undo "Keep me signed in". The invite list is the gate. Staging keeps Access in front of it.
+
+To make the first admin, put your Google email in `ADMIN_EMAIL` in `.env` and sign in. To test against a server without real Google client IDs, the tests in `server/src/test` mint ID tokens with a generated key (`FakeGoogle`).

@@ -8,7 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class HealthTest {
-    @Test fun healthAnswersWithTheDatabase() = withServer { db ->
+    @Test fun healthAnswersWithTheDatabase() = withServer {
         val r = client.get("/health")
         assertEquals(HttpStatusCode.OK, r.status)
         assertEquals("""{"status":"ok","database":"ok","version":"test"}""", r.bodyAsText())
@@ -23,9 +23,11 @@ class HealthTest {
     }
 
     @Test fun configComesFromTheEnvironment() {
-        val c = Config.fromEnv(mapOf("DATABASE_PASSWORD" to "secret", "PORT" to "9000"))
+        val c = Config.fromEnv(mapOf("DATABASE_PASSWORD" to "secret", "PORT" to "9000", "TOKEN_SECRET" to "x".repeat(32), "ADMIN_EMAIL" to " Admin@Example.com "))
         assertEquals(9000, c.port)
         assertEquals("jdbc:postgresql://db:5432/revolutions", c.databaseUrl)
         assertEquals("dev", c.version)
+        assertEquals("admin@example.com", c.adminEmail)
+        assertEquals(emptySet(), c.googleClientIds)
     }
 }

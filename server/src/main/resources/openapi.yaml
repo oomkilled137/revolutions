@@ -1,0 +1,277 @@
+openapi: 3.1.0
+info:
+  title: Revolutions API
+  version: "1"
+  description: |
+    The Revolutions server (#20). The Android app calls it at https://api.<domain>; the web app
+    at https://app.<domain>/api (the web container strips /api).
+
+    Authentication: sign in with a Google ID token at /auth/google. Android gets an access token
+    and a refresh token in the body; the web gets the access token in the body and the refresh
+    token in an HttpOnly cookie. Send the access token as `Authorization: Bearer <token>`. When
+    it expires (expiresIn seconds), call /auth/refresh.
+
+    Errors are `{"error": "<code>", "message": "<for people>"}`.
+
+    OpenApiTest checks that every route here exists on the server and the other way round.
+servers:
+  - url: /
+security:
+  - bearer: []
+
+paths:
+  /health:
+    get:
+      summary: Whether the API and its database answer
+      security: []
+      responses:
+        "200": { description: Healthy, content: { application/json: { schema: { $ref: "#/components/schemas/Health" } } } }
+        "503": { description: The database doesn't answer, content: { application/json: { schema: { $ref: "#/components/schemas/Health" } } } }
+
+  /openapi.yaml:
+    get:
+      summary: This document
+      security: []
+      responses:
+        "200": { description: The API definition, content: { application/yaml: {} } }
+
+  /auth/google:
+    post:
+      summary: Sign in with a Google ID token
+      description: |
+        Only invited emails (and the server's ADMIN_EMAIL) get in. Rate limited per address.
+        A web sign-in sets the refresh cookie: persistent for 90 days with keepSignedIn, otherwise
+        until the browser closes.
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SignInRequest" } } }
+      responses:
+        "200": { description: Signed in, content: { application/json: { schema: { $ref: "#/components/schemas/TokenResponse" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { description: "Not invited (not_invited) or disabled (account_disabled)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { description: Too many sign-ins from this address }
+
+  /auth/refresh:
+    post:
+      summary: Swap the refresh token for a new one and a new access token
+      description: |
+        Android sends `refreshToken` in the body; the web's comes from its cookie. Each refresh
+        token works once. Using a replaced one again signs the device out (401 token_reused),
+        unless it's within seconds of the replacement (409 refresh_retry: retry, the cookie
+        already holds the new token).
+      security: []
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/RefreshRequest" } } }
+      responses:
+        "200": { description: Refreshed, content: { application/json: { schema: { $ref: "#/components/schemas/TokenResponse" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { description: Too many refreshes from this address }
+
+  /auth/signout:
+    post:
+      summary: Sign out this device
+      description: Works with the access token, the refresh token (body or cookie), or both.
+      security: [{}, { bearer: [] }]
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/RefreshRequest" } } }
+      responses:
+        "204": { description: Signed out }
+
+  /me:
+    get:
+      summary: The signed-in user
+      responses:
+        "200": { description: The user, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /me/devices:
+    get:
+      summary: The user's signed-in devices, most recently used first
+      responses:
+        "200":
+          description: Devices
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Device" } } } }
+    delete:
+      summary: Sign out everywhere, this device included
+      responses:
+        "204": { description: Signed out everywhere }
+
+  /me/devices/{id}:
+    delete:
+      summary: Sign out one device
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "204": { description: Signed out }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /admin/users:
+    get:
+      summary: Every user (admin only)
+      responses:
+        "200":
+          description: Users
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AdminUser" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /admin/users/{id}:
+    patch:
+      summary: Disable or enable a user, or change their role (admin only)
+      description: Disabling signs the user out everywhere at once.
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/UserUpdate" } } }
+      responses:
+        "200": { description: The user, content: { application/json: { schema: { $ref: "#/components/schemas/AdminUser" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Remove a user, their invite and all their data (admin only)
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "204": { description: Removed }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /admin/invites:
+    get:
+      summary: Every invite (admin only)
+      responses:
+        "200":
+          description: Invites
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Invite" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Invite an email (admin only)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/InviteRequest" } } }
+      responses:
+        "201": { description: Invited (or already invited), content: { application/json: { schema: { $ref: "#/components/schemas/Invite" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /admin/invites/{email}:
+    delete:
+      summary: Remove an invite (admin only)
+      description: Whoever signed in with it is signed out everywhere and can't sign in again.
+      parameters:
+        - { name: email, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Removed }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    Error:
+      description: An error
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, description: A stable code, e.g. not_invited }
+        message: { type: string, description: A sentence for people }
+
+    Health:
+      type: object
+      required: [status, database, version]
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        database: { type: string, enum: [ok, unreachable] }
+        version: { type: string }
+
+    SignInRequest:
+      type: object
+      required: [idToken, deviceType]
+      properties:
+        idToken: { type: string, description: The ID token from Sign in with Google }
+        deviceType: { type: string, enum: [android, web] }
+        deviceName: { type: string, description: "Shown on the devices page, e.g. Pixel 8" }
+        keepSignedIn: { type: boolean, default: true, description: "Web only: unticked, the sign-in ends when the browser closes" }
+
+    RefreshRequest:
+      type: object
+      properties:
+        refreshToken: { type: string, description: Android only; the web uses its cookie }
+
+    TokenResponse:
+      type: object
+      required: [accessToken, expiresIn, user]
+      properties:
+        accessToken: { type: string }
+        expiresIn: { type: integer, description: Seconds until the access token expires }
+        refreshToken: { type: string, description: Android only }
+        user: { $ref: "#/components/schemas/User" }
+
+    User:
+      type: object
+      required: [id, email, name, role]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string }
+        picture: { type: string }
+        role: { type: string, enum: [admin, user] }
+
+    Device:
+      type: object
+      required: [id, type, name, createdAt, lastUsedAt, current]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [android, web] }
+        name: { type: string }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time }
+        current: { type: boolean, description: The device making this request }
+
+    AdminUser:
+      type: object
+      required: [id, email, name, role, createdAt, disabled, devices]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string }
+        role: { type: string, enum: [admin, user] }
+        createdAt: { type: string, format: date-time }
+        disabled: { type: boolean }
+        devices: { type: integer, description: Signed-in devices }
+        lastSeenAt: { type: string, format: date-time }
+
+    UserUpdate:
+      type: object
+      properties:
+        disabled: { type: boolean }
+        role: { type: string, enum: [admin, user] }
+
+    InviteRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string }
+
+    Invite:
+      type: object
+      required: [email, createdAt]
+      properties:
+        email: { type: string }
+        invitedBy: { type: string, description: The inviting admin's email }
+        createdAt: { type: string, format: date-time }
+        usedAt: { type: string, format: date-time, description: First sign-in with this invite }

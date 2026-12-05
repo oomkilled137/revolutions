@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-export POSTGRES_PASSWORD=smoke-test-password TUNNEL_TOKEN=unused
+export POSTGRES_PASSWORD=smoke-test-password TOKEN_SECRET=smoke-test-token-secret-at-least-32-chars TUNNEL_TOKEN=unused
 project=revolutions-smoke
 dc() { docker compose -p "$project" -f compose.yml -f compose.local.yml -f compose.smoke.yml "$@"; }
 cleanup() { dc down -v --remove-orphans > /dev/null 2>&1 || true; }

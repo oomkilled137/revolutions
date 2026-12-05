@@ -11,17 +11,31 @@ data class Config(
     val databasePassword: String,
     /** The build, shown by /health: the git commit the image was built from. */
     val version: String,
+    /** Signs access tokens (HMAC-SHA256). At least 32 characters; setup.sh generates one. */
+    val tokenSecret: String,
+    /** Google OAuth client IDs whose ID tokens are accepted (the `aud` claim) (#32). */
+    val googleClientIds: Set<String>,
+    /** The first admin (#29): may always sign in, and is made an admin when they do. */
+    val adminEmail: String?,
 ) {
+    init {
+        require(tokenSecret.length >= 32) { "TOKEN_SECRET must be at least 32 characters (openssl rand -hex 32)" }
+    }
+
     companion object {
         fun fromEnv(env: Map<String, String> = System.getenv()): Config {
+            fun opt(name: String) = env[name]?.trim()?.takeIf { it.isNotEmpty() }
             fun get(name: String, default: String? = null) =
-                env[name]?.takeIf { it.isNotBlank() } ?: default ?: error("Environment variable $name is not set (see deploy/.env.example)")
+                opt(name) ?: default ?: error("Environment variable $name is not set (see deploy/.env.example)")
             return Config(
                 port = get("PORT", "8080").toInt(),
                 databaseUrl = get("DATABASE_URL", "jdbc:postgresql://db:5432/revolutions"),
                 databaseUser = get("DATABASE_USER", "revolutions"),
                 databasePassword = get("DATABASE_PASSWORD"),
                 version = get("REVOLUTIONS_VERSION", "dev"),
+                tokenSecret = get("TOKEN_SECRET"),
+                googleClientIds = listOfNotNull(opt("GOOGLE_WEB_CLIENT_ID"), opt("GOOGLE_ANDROID_CLIENT_ID")).toSet(),
+                adminEmail = opt("ADMIN_EMAIL")?.lowercase(),
             )
         }
     }
