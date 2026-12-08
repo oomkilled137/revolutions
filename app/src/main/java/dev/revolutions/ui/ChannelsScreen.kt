@@ -90,8 +90,11 @@ private fun ChannelCard(s: ChannelSummary, onClick: () -> Unit, onRemove: () -> 
         ) {
             CardBody(
                 picture = { ChannelAvatar(s.channel.thumbnailUrl, s.channel.title, AVATAR_IN_CARD) },
-            title = s.channel.title,
-            line1 = if (s.trickCount == 1) "1 tutorial" else "${"%,d".format(s.trickCount)} tutorials",
+                title = s.channel.title,
+                // A contest channel's card counts its contest videos instead.
+                line1 = if (s.contestCount > s.trickCount) {
+                    if (s.contestCount == 1) "1 contest video" else "${"%,d".format(s.contestCount)} contest videos"
+                } else if (s.trickCount == 1) "1 tutorial" else "${"%,d".format(s.trickCount)} tutorials",
                 line2 = if (s.channel.backfillDone) "${"%,d".format(s.videoCount)} videos" else "Importing… ${"%,d".format(s.videoCount)} so far",
             )
         }
@@ -157,7 +160,7 @@ private fun CardBody(picture: @Composable () -> Unit, title: String, line1: Stri
     }
 }
 
-/** Every video from one channel, including ones kept out of Tricks (dimmed). */
+/** Every video from one channel, including ones kept out of Tricks (labelled). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit, onBack: () -> Unit) {
@@ -173,11 +176,18 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
     LaunchedEffect(query) { list.scrollToItem(0) }
     var onlyFav by rememberSaveable { mutableStateOf(false) }
     var onlyTutorials by rememberSaveable { mutableStateOf(false) }
+    var onlyContests by rememberSaveable { mutableStateOf(false) }
     var changing by remember { mutableStateOf<VideoEntity?>(null) }
     val videos by remember(query, onlyFav) { repo.videos(channelId, query, onlyFav) }.collectAsState(initial = null)
     val elements by repo.elementIndex.collectAsState(initial = null)
     val hidden = LocalSettings.current?.hiddenElements.orEmpty()
-    val shown = videos?.let { list -> if (onlyTutorials) list.filter { it.inTricks } else list }
+    val shown = videos?.let { list ->
+        when {
+            onlyTutorials -> list.filter { it.inTricks }
+            onlyContests -> list.filter { it.inContests }
+            else -> list
+        }
+    }
         ?.filterNot { elements?.hides(it.id, hidden) == true }
     val title = channel?.title.orEmpty()
 
@@ -206,7 +216,9 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FavoritesChip(onlyFav) { onlyFav = !onlyFav }
-                FilterChip(onlyTutorials, { onlyTutorials = !onlyTutorials }, label = { Text("Tutorials only") })
+                // One or the other: a video is in Tricks or Contests, never both.
+                FilterChip(onlyTutorials, { onlyTutorials = !onlyTutorials; onlyContests = false }, label = { Text("Tutorials only") })
+                FilterChip(onlyContests, { onlyContests = !onlyContests; onlyTutorials = false }, label = { Text("Contests only") })
                 HideElementsChip()
             }
             Spacer(Modifier.height(8.dp))
@@ -216,6 +228,7 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
                         query.isNotBlank() -> "Nothing matches \"$query\"."
                         onlyFav -> "No favorites from this channel yet."
                         onlyTutorials -> "No tutorials from this channel yet."
+                        onlyContests -> "No contest videos from this channel yet."
                         hidden.isNotEmpty() && videos?.isNotEmpty() == true -> "Every video here includes a hidden element."
                         else -> "No videos from this channel yet."
                     },
@@ -228,7 +241,7 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
                             showTricksState = true,
                             onOpen = { onOpen(v.id) },
                             onFavorite = { scope.launch { repo.toggleFavorite(v.id) } },
-                            onSetInTricks = { inTricks -> scope.launch { repo.setInTricks(v.id, inTricks) } },
+                            onSetKind = { kind -> scope.launch { repo.setKind(v.id, kind) } },
                             subtitle = if (v.inTricks) index?.trickOf(v.id)?.name else null,
                             onChangeTrick = { changing = v },
                         )

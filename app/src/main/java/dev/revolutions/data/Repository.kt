@@ -18,14 +18,35 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** A channel offered on the Sources screen. Nothing is imported until the user ticks it. */
-data class BuiltInChannel(val handle: String, val name: String)
+/**
+ * A channel offered on the Sources screen. Nothing is imported until the user ticks it.
+ * [contest]: a contest's own channel, whose uploads are contest footage ([Classifier.CONTEST]).
+ */
+data class BuiltInChannel(val handle: String, val name: String, val contest: Boolean = false)
 
 /**
- * Built-in channels, by @handle. Ticking one resolves it with channels.list?forHandle (1 unit)
- * and imports its uploads. App updates can add entries here; nothing is imported automatically.
+ * Contest channels, for footage to slow down and loop: every division's freestyles, placed and
+ * named in the title. Checked on YouTube in December 2026; the sizes are their upload counts
+ * then. Showdowns (Jacob Gross's YoYo Showdown) are on @g2jake, found by title.
  */
-val BUILT_IN_CHANNELS = listOf(
+val CONTEST_CHANNELS = listOf(
+    BuiltInChannel("@InternationalYoYoFederation", "International YoYo Federation (Worlds)", contest = true),
+    BuiltInChannel("@YoYoContestCentral", "YoYo Contest Central", contest = true), // 5.1K: US states and regionals
+    BuiltInChannel("@nationalyoyocontest", "National Yo-Yo Contest (US)", contest = true),
+    BuiltInChannel("@asiapacyoyo", "Asia Pacific Yo-Yo", contest = true), // 2.1K
+    BuiltInChannel("@jyyf_yoyo", "Japan Yo-Yo Federation", contest = true), // 2.4K
+    BuiltInChannel("@KNYCKoreaNationalYoyoContest", "Korea National Yoyo Contest", contest = true), // 1.3K
+    BuiltInChannel("@AXELYOYO", "AXEL YO-YO CUP", contest = true),
+    BuiltInChannel("@czechyoyo", "Česká Yoyo Asociace", contest = true),
+    BuiltInChannel("@canadianyoyoassociation", "Canadian Yo-yo Association", contest = true),
+)
+
+/**
+ * Built-in tutorial channels, by @handle. Ticking one resolves it with channels.list?forHandle
+ * (1 unit) and imports its uploads. App updates can add entries here; nothing is imported
+ * automatically.
+ */
+val TUTORIAL_CHANNELS = listOf(
     BuiltInChannel("@yoyostorerewind", "Yo-Yo Store REWIND"),
     BuiltInChannel("@g2jake", "Jacob Gross"),
     BuiltInChannel("@yotricks", "YoTricks"),
@@ -37,6 +58,11 @@ val BUILT_IN_CHANNELS = listOf(
     BuiltInChannel("@slusnynet", "SLUSNY yoyoshop"),
     BuiltInChannel("@yoyorecreation", "Yoyorecreation"),
 )
+
+/** Every built-in channel: tutorials first (the Sources screen lists them in this order). */
+val BUILT_IN_CHANNELS = TUTORIAL_CHANNELS + CONTEST_CHANNELS
+
+private val CONTEST_HANDLES = CONTEST_CHANNELS.map { it.handle.lowercase() }.toSet()
 
 /** The channel the first-run tutorial adds: the smallest built-in (about 100 videos), mostly tutorials. */
 val STARTER_CHANNEL = BUILT_IN_CHANNELS.first { it.handle == "@Junyilin" }
@@ -76,6 +102,12 @@ class Repository(
     }
 
     /** What a search of Tricks would miss: matching videos not classified as tutorials. */
+    /** Contest and showdown footage from every channel ([Classifier.CONTEST]), newest first. */
+    fun contests(q: String, onlyFav: Boolean): Flow<List<VideoWithChannel>> {
+        val search = Search(q)
+        return dao.contests(search.longestWord, onlyFav).map { search.filter(it) { v -> v.video.title } }.flowOn(Dispatchers.Default)
+    }
+
     fun outOfTricks(q: String, onlyFav: Boolean): Flow<List<VideoEntity>> {
         val search = Search(q)
         return dao.outOfTricks(search.longestWord, onlyFav).map { search.filter(it) { v -> v.title } }.flowOn(Dispatchers.Default)
@@ -185,10 +217,11 @@ class Repository(
         return { dao.setPlayedAt(previous) }
     }
 
-    /** Move a video into or out of the Tricks view. Pass null to go back to the automatic choice. */
-    suspend fun setInTricks(id: String, inTricks: Boolean?) = dao.setUserKind(
-        id, inTricks?.let { if (it) Classifier.TUTORIAL else Classifier.OTHER },
-    )
+    /**
+     * Puts a video in Tricks ([Classifier.TUTORIAL]), Contests ([Classifier.CONTEST]) or neither
+     * ([Classifier.OTHER]). Pass null to go back to the automatic choice.
+     */
+    suspend fun setKind(id: String, kind: String?) = dao.setUserKind(id, kind)
 
     /** Starts (or joins) a full sync in the background. Safe to call repeatedly. */
     fun syncInBackground() {
@@ -215,8 +248,11 @@ class Repository(
         requireKey()
         val item = api.channels(forHandle = channel.handle, key = key).items.firstOrNull()
             ?: error("${channel.name} wasn't found on YouTube")
-        if (dao.hasChannel(item.id)) dao.setOrigin(item.id, channel.handle, ORIGIN_BUILTIN)
-        else dao.upsertChannel(item.toEntity(handle = channel.handle, origin = ORIGIN_BUILTIN))
+        if (dao.hasChannel(item.id)) {
+            dao.setOrigin(item.id, channel.handle, ORIGIN_BUILTIN)
+            // Added earlier by hand: now that it's known as a contest channel, sort it again.
+            if (channel.contest) reclassify(dao.classified().filter { it.channelId == item.id })
+        } else dao.upsertChannel(item.toEntity(handle = channel.handle, origin = ORIGIN_BUILTIN))
         syncInBackground()
     }
 
@@ -400,19 +436,26 @@ class Repository(
         // Elements come from the same title and description, so finding them here is free.
         val descriptions = page.items.associate { it.contentDetails.videoId to it.snippet.description }
         storeElements(fresh.associate { v -> v.id to Elements.scan(v.title, descriptions[v.id].orEmpty()) })
-        classify(fresh.map { VideoTitle(it.id, it.title) })
+        classify(fresh.map { VideoTitle(it.id, it.title, it.channelId) })
         return PageResult(page.nextPageToken, hitKnown, fresh.size)
     }
 
     /** Re-applies the classifier to stored videos after its rules change. No API calls. */
     private suspend fun reclassifyIfRulesChanged() {
         if (prefs.getInt(PREF_CLASSIFIER_VERSION, 1) >= Classifier.VERSION) return
-        val changed = dao.classified().mapNotNull { v ->
-            Classifier.classify(v.title, v.durationSec, v.wasLive).takeIf { it != v.kind }?.let { KindUpdate(v.id, it) }
+        val changed = reclassify(dao.classified())
+        Log.i(TAG, "Classifier v${Classifier.VERSION}: re-tagged $changed videos")
+        prefs.edit { putInt(PREF_CLASSIFIER_VERSION, Classifier.VERSION) }
+    }
+
+    /** Runs the classifier again over stored videos; returns how many changed. No API calls. */
+    private suspend fun reclassify(videos: List<StoredClassification>): Int {
+        val contestIds = contestChannelIds()
+        val changed = videos.mapNotNull { v ->
+            Classifier.classify(v.title, v.durationSec, v.wasLive, v.channelId in contestIds).takeIf { it != v.kind }?.let { KindUpdate(v.id, it) }
         }
         dao.setKinds(changed)
-        Log.i(TAG, "Classifier v${Classifier.VERSION}: re-tagged ${changed.size} videos")
-        prefs.edit { putInt(PREF_CLASSIFIER_VERSION, Classifier.VERSION) }
+        return changed.size
     }
 
     /** Classifies anything left unclassified, e.g. videos stored before classification existed. */
@@ -456,15 +499,20 @@ class Repository(
 
     fun elementsOf(videoId: String) = dao.elementsOf(videoId)
 
+    /** Built-in contest channels in the library; their uploads are contest footage. */
+    private suspend fun contestChannelIds(): Set<String> =
+        dao.channelsOnce().filter { it.handle?.lowercase() in CONTEST_HANDLES }.map { it.id }.toSet()
+
     /** One videos.list call (1 unit) per 50 videos, to spot livestreams. */
     private suspend fun classify(videos: List<VideoTitle>) {
+        val contestIds = contestChannelIds()
         for (chunk in videos.chunked(50)) {
             val details = api.videos(chunk.joinToString(",") { it.id }, key = key).items.associateBy { it.id }
             for (v in chunk) {
                 val d = details[v.id]
                 val duration = Classifier.parseDuration(d?.contentDetails?.duration)
                 val wasLive = d?.liveStreamingDetails != null
-                dao.setKind(v.id, Classifier.classify(v.title, duration, wasLive), duration, wasLive, d?.aspect)
+                dao.setKind(v.id, Classifier.classify(v.title, duration, wasLive, v.channelId in contestIds), duration, wasLive, d?.aspect)
             }
         }
     }

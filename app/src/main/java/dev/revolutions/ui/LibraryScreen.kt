@@ -36,13 +36,14 @@ import kotlinx.coroutines.launch
 
 private enum class HomeTab(val label: String, val icon: ImageVector) {
     Tricks("Tricks", Icons.Default.School),
+    Contests("Contests", Icons.Default.EmojiEvents),
     Channels("Channels", Icons.Default.Subscriptions),
 }
 
 /**
- * The app's main screen: Tricks (tutorials from every channel) and Channels (a grid of the
- * library's channels; each opens a page with just that channel's videos), switched by the
- * bottom bar.
+ * The app's main screen: Tricks (tutorials from every channel), Contests (contest and showdown
+ * footage from every channel) and Channels (a grid of the library's channels; each opens a page
+ * with just that channel's videos), switched by the bottom bar.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -125,6 +126,7 @@ fun HomeScreen(
                     Button(onClick = onSources) { Text("Choose channels") }
                 }
                 tab == HomeTab.Tricks -> TricksTab(repo, refreshing, ::refresh, onOpen, onOpenLoop, onOpenTrick, onOpenElement)
+                tab == HomeTab.Contests -> ContestsTab(repo, refreshing, ::refresh, onOpen, onSources)
                 else -> ChannelsTab(repo, list, refreshing, ::refresh, onOpenChannel, onSources)
             }
         }
@@ -271,7 +273,7 @@ private fun TricksTab(
                             showTricksState = false,
                             onOpen = { onOpen(v.id) },
                             onFavorite = { scope.launch { repo.toggleFavorite(v.id) } },
-                            onSetInTricks = { inTricks -> scope.launch { repo.setInTricks(v.id, inTricks) } },
+                            onSetKind = { kind -> scope.launch { repo.setKind(v.id, kind) } },
                             subtitle = idx?.trickOf(v.id)?.name,
                             onChangeTrick = { changingTrick = v },
                         )
@@ -291,12 +293,65 @@ private fun TricksTab(
                                 showTricksState = true,
                                 onOpen = { onOpen(v.id) },
                                 onFavorite = { scope.launch { repo.toggleFavorite(v.id) } },
-                                onSetInTricks = { inTricks -> scope.launch { repo.setInTricks(v.id, inTricks) } },
+                                onSetKind = { kind -> scope.launch { repo.setKind(v.id, kind) } },
                                 subtitle = channels.firstOrNull { it.id == v.channelId }?.title,
                                 accentSubtitle = false,
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Contest and showdown footage from every channel, newest first: the contest channels' uploads,
+ * and contest videos from any other channel (found by title). Slowed down and looped like any
+ * tutorial.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ContestsTab(
+    repo: Repository,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    onOpen: (String) -> Unit,
+    onSources: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val status by repo.status.collectAsState()
+    var onlyFav by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val list = rememberLazyListState()
+    LaunchedEffect(query) { list.scrollToItem(0) }
+    val videos by remember(query, onlyFav) { repo.contests(query, onlyFav) }.collectAsState(initial = null)
+
+    SearchField(query, { query = it }, "Search contests", Modifier.padding(horizontal = Dimens.screen, vertical = 8.dp))
+    Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FavoritesChip(onlyFav) { onlyFav = !onlyFav }
+    }
+    PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+        val shown = videos
+        when {
+            shown == null -> Unit
+            shown.isEmpty() && query.isNotBlank() -> EmptyState("Nothing matches \"$query\".")
+            shown.isEmpty() && onlyFav -> EmptyState("No favorites yet. Long-press a video to add one.")
+            shown.isEmpty() && status.running -> EmptyState("Importing videos. Contest footage appears here as it arrives.")
+            shown.isEmpty() -> EmptyState("Add a contest channel, such as the World Yo-Yo Contest's, to watch and loop contest freestyles.") {
+                Button(onClick = onSources) { Text("Choose channels") }
+            }
+            else -> LazyColumn(Modifier.fillMaxSize(), state = list) {
+                items(shown, key = { it.video.id }) { vc ->
+                    VideoRow(
+                        vc.video,
+                        showTricksState = false,
+                        onOpen = { onOpen(vc.video.id) },
+                        onFavorite = { scope.launch { repo.toggleFavorite(vc.video.id) } },
+                        onSetKind = { kind -> scope.launch { repo.setKind(vc.video.id, kind) } },
+                        subtitle = vc.channelTitle,
+                        accentSubtitle = false,
+                    )
                 }
             }
         }
@@ -335,7 +390,8 @@ internal fun VideoRow(
     showTricksState: Boolean,
     onOpen: () -> Unit,
     onFavorite: () -> Unit,
-    onSetInTricks: (Boolean?) -> Unit,
+    /** Puts the video in Tricks, Contests or neither ([Classifier] kinds); null = automatic. */
+    onSetKind: (String?) -> Unit,
     modifier: Modifier = Modifier,
     /** A second line: the trick in the library, the channel on a trick's page. */
     subtitle: String? = null,
@@ -353,15 +409,19 @@ internal fun VideoRow(
         else if (menuWasOpen) { menuWasOpen = false; tutorial?.complete(TutorialStep.LongPress) }
     }
     // Videos outside Tricks are labelled, not dimmed, so they still look tappable: many are
-    // tricks the classifier couldn't tell from the title (e.g. a contest entry).
-    val unclassified = showTricksState && !v.inTricks
+    // tricks the classifier couldn't tell from the title.
+    val note = when {
+        !showTricksState || v.inTricks -> null
+        v.inContests -> "Contest"
+        else -> "Unclassified"
+    }
     Box(modifier) {
         MediaRow(
             thumbnailUrl = v.thumbnailUrl,
             title = v.title,
             subtitle = subtitle,
             accentSubtitle = accentSubtitle,
-            note = if (unclassified) "Unclassified" else null,
+            note = note,
             onClick = onOpen,
             onLongClick = { menu = true },
         ) {
@@ -385,14 +445,23 @@ internal fun VideoRow(
             DropdownMenuItem(
                 text = { Text(if (v.inTricks) "Remove from Tricks" else "Add to Tricks") },
                 leadingIcon = { Icon(if (v.inTricks) Icons.Default.RemoveCircleOutline else Icons.Default.AddCircleOutline, null) },
-                onClick = { menu = false; onSetInTricks(!v.inTricks) },
+                onClick = { menu = false; onSetKind(if (v.inTricks) Classifier.OTHER else Classifier.TUTORIAL) },
+            )
+            DropdownMenuItem(
+                text = { Text(if (v.inContests) "Remove from Contests" else "Add to Contests") },
+                leadingIcon = { Icon(if (v.inContests) Icons.Default.RemoveCircleOutline else Icons.Default.EmojiEvents, null) },
+                onClick = { menu = false; onSetKind(if (v.inContests) Classifier.OTHER else Classifier.CONTEST) },
             )
             if (v.userKind != null) {
-                val auto = if (v.kind == Classifier.TUTORIAL) "in Tricks" else "out of Tricks"
+                val auto = when (v.kind) {
+                    Classifier.TUTORIAL -> "in Tricks"
+                    Classifier.CONTEST -> "in Contests"
+                    else -> "in neither"
+                }
                 DropdownMenuItem(
                     text = { Text("Reset (automatic: $auto)") },
                     leadingIcon = { Icon(Icons.Default.Restore, null) },
-                    onClick = { menu = false; onSetInTricks(null) },
+                    onClick = { menu = false; onSetKind(null) },
                 )
             }
         }

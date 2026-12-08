@@ -115,7 +115,7 @@ fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, on
                     accentSubtitle = false,
                     onOpen = { onOpen(vc.video.id) },
                     onFavorite = { scope.launch { repo.toggleFavorite(vc.video.id) } },
-                    onSetInTricks = { inTricks -> scope.launch { repo.setInTricks(vc.video.id, inTricks) } },
+                    onSetKind = { kind -> scope.launch { repo.setKind(vc.video.id, kind) } },
                     onChangeTrick = { changing = vc },
                 )
             }

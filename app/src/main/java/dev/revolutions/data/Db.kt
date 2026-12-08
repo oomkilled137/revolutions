@@ -31,7 +31,7 @@ data class VideoEntity(
     val publishedAt: String,
     val thumbnailUrl: String?,
     val favorite: Boolean = false,
-    /** [Classifier.TUTORIAL] or [Classifier.OTHER]; null until classified. */
+    /** [Classifier.TUTORIAL], [Classifier.CONTEST] or [Classifier.OTHER]; null until classified. */
     val kind: String? = null,
     /** The user's override of [kind]; never touched by sync. */
     val userKind: String? = null,
@@ -49,12 +49,13 @@ data class VideoEntity(
 ) {
     val isVertical get() = aspect?.let { it < 1f } == true
     val inTricks get() = (userKind ?: kind) == Classifier.TUTORIAL
+    val inContests get() = (userKind ?: kind) == Classifier.CONTEST
 }
 
-data class VideoTitle(val id: String, val title: String)
+data class VideoTitle(val id: String, val title: String, val channelId: String)
 
 /** What the classifier needs to re-run offline. */
-data class StoredClassification(val id: String, val title: String, val durationSec: Int?, val wasLive: Boolean, val kind: String)
+data class StoredClassification(val id: String, val channelId: String, val title: String, val durationSec: Int?, val wasLive: Boolean, val kind: String)
 data class KindUpdate(val id: String, val kind: String)
 
 /** A stored channel with its counts, for the Sources screen. */
@@ -62,6 +63,7 @@ data class ChannelSummary(
     @Embedded val channel: ChannelEntity,
     val videoCount: Int,
     val trickCount: Int,
+    val contestCount: Int,
 )
 
 /**
@@ -147,7 +149,9 @@ interface YoyoDao {
         """SELECT c.*,
              (SELECT COUNT(*) FROM videos v WHERE v.channelId = c.id) AS videoCount,
              (SELECT COUNT(*) FROM videos v WHERE v.channelId = c.id
-                AND COALESCE(v.userKind, v.kind) = 'tutorial') AS trickCount
+                AND COALESCE(v.userKind, v.kind) = 'tutorial') AS trickCount,
+             (SELECT COUNT(*) FROM videos v WHERE v.channelId = c.id
+                AND COALESCE(v.userKind, v.kind) = 'contest') AS contestCount
            FROM channels c ORDER BY c.title"""
     )
     fun channelSummaries(): Flow<List<ChannelSummary>>
@@ -180,6 +184,16 @@ interface YoyoDao {
     )
     fun videos(channelId: String?, q: String, onlyFav: Boolean): Flow<List<VideoEntity>>
 
+    /** Contest footage from every channel, with the channel's name. */
+    @Query(
+        """SELECT v.*, c.title AS channelTitle FROM videos v JOIN channels c ON c.id = v.channelId
+           WHERE COALESCE(v.userKind, v.kind) = 'contest'
+             AND (:onlyFav = 0 OR v.favorite = 1)
+             AND v.title LIKE '%' || :q || '%'
+           ORDER BY v.publishedAt DESC"""
+    )
+    fun contests(q: String, onlyFav: Boolean): Flow<List<VideoWithChannel>>
+
     /** Videos left out of Tricks (or not classified yet) whose title matches, for searches. */
     @Query(
         """SELECT * FROM videos
@@ -194,7 +208,7 @@ interface YoyoDao {
     @Query("SELECT EXISTS(SELECT 1 FROM videos WHERE id = :id)") suspend fun hasVideo(id: String): Boolean
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertVideos(v: List<VideoEntity>)
     @Query("UPDATE videos SET favorite = NOT favorite WHERE id = :id") suspend fun toggleFavorite(id: String)
-    @Query("SELECT id, title FROM videos WHERE kind IS NULL LIMIT :limit")
+    @Query("SELECT id, title, channelId FROM videos WHERE kind IS NULL LIMIT :limit")
     suspend fun unclassified(limit: Int): List<VideoTitle>
     @Query("UPDATE videos SET kind = :kind, durationSec = :durationSec, wasLive = :wasLive, aspect = :aspect WHERE id = :id")
     suspend fun setKind(id: String, kind: String, durationSec: Int?, wasLive: Boolean, aspect: Float?)
@@ -202,7 +216,7 @@ interface YoyoDao {
     @Query("UPDATE videos SET resumeSec = :resumeSec, lastPlayedAt = :at WHERE id = :id")
     suspend fun setResume(id: String, resumeSec: Float?, at: Long)
     @Query("UPDATE videos SET userKind = :userKind WHERE id = :id") suspend fun setUserKind(id: String, userKind: String?)
-    @Query("SELECT id, title, durationSec, wasLive, kind FROM videos WHERE kind IS NOT NULL")
+    @Query("SELECT id, channelId, title, durationSec, wasLive, kind FROM videos WHERE kind IS NOT NULL")
     suspend fun classified(): List<StoredClassification>
     /** Partial update of `kind` only; runs as one transaction. */
     @Update(entity = VideoEntity::class) suspend fun setKinds(updates: List<KindUpdate>)

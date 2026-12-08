@@ -14,9 +14,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.revolutions.data.BUILT_IN_CHANNELS
+import dev.revolutions.data.CONTEST_CHANNELS
 import dev.revolutions.data.BuiltInChannel
 import dev.revolutions.data.STARTER_CHANNEL
+import dev.revolutions.data.TUTORIAL_CHANNELS
 import androidx.compose.foundation.lazy.rememberLazyListState
 import dev.revolutions.data.ChannelItem
 import dev.revolutions.data.ChannelSummary
@@ -54,9 +55,9 @@ fun SourcesScreen(repo: Repository, onBack: () -> Unit) {
     LaunchedEffect(tutorial?.step) {
         if (tutorial?.step == TutorialStep.AddChannel) {
             // Before the built-in rows: the search box, any search results with their header,
-            // and the "Built-in" header.
+            // and the "Tutorials" header.
             val before = 2 + (results?.let { 1 + it.size } ?: 0)
-            listState.animateScrollToItem(before + BUILT_IN_CHANNELS.indexOf(STARTER_CHANNEL))
+            listState.animateScrollToItem(before + TUTORIAL_CHANNELS.indexOf(STARTER_CHANNEL))
         }
     }
     /** Handles or channel IDs being added right now, so their rows respond immediately. */
@@ -80,6 +81,22 @@ fun SourcesScreen(repo: Repository, onBack: () -> Unit) {
                 .getOrNull()
             searching = false
         }
+    }
+
+    val builtInRow = @Composable { b: BuiltInChannel ->
+        val s = byHandle[b.handle.lowercase()]
+        ChannelRow(
+            title = s?.channel?.title ?: b.name,
+            subtitle = s?.let(::counts) ?: b.handle,
+            thumbnail = s?.channel?.thumbnailUrl,
+            added = s != null,
+            busy = b.handle in adding,
+            onAdd = {
+                if (b == STARTER_CHANNEL) tutorial?.complete(TutorialStep.AddChannel)
+                run(b.handle) { repo.addBuiltIn(b) }
+            },
+            tutorialStep = if (b == STARTER_CHANNEL) TutorialStep.AddChannel else null,
+        )
     }
 
     Scaffold(
@@ -148,28 +165,28 @@ fun SourcesScreen(repo: Repository, onBack: () -> Unit) {
                 }
             }
 
-            item { SectionHeader("Built-in") }
-            items(BUILT_IN_CHANNELS, key = { "b" + it.handle }) { b: BuiltInChannel ->
-                val s = byHandle[b.handle.lowercase()]
-                ChannelRow(
-                    title = s?.channel?.title ?: b.name,
-                    subtitle = s?.let(::counts) ?: b.handle,
-                    thumbnail = s?.channel?.thumbnailUrl,
-                    added = s != null,
-                    busy = b.handle in adding,
-                    onAdd = {
-                        if (b == STARTER_CHANNEL) tutorial?.complete(TutorialStep.AddChannel)
-                        run(b.handle) { repo.addBuiltIn(b) }
-                    },
-                    tutorialStep = if (b == STARTER_CHANNEL) TutorialStep.AddChannel else null,
+            item { SectionHeader("Tutorials") }
+            items(TUTORIAL_CHANNELS, key = { "b" + it.handle }) { b -> builtInRow(b) }
+            item {
+                SectionHeader("Contests")
+                Text(
+                    "Contest and showdown freestyles to slow down and loop. They go in the Contests tab.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = Dimens.screen).padding(bottom = 4.dp),
                 )
             }
+            items(CONTEST_CHANNELS, key = { "b" + it.handle }) { b -> builtInRow(b) }
             item { Spacer(Modifier.height(24.dp)) }
         }
     }
 }
 
-private fun counts(s: ChannelSummary) = "${"%,d".format(s.videoCount)} videos · ${"%,d".format(s.trickCount)} in Tricks"
+private fun counts(s: ChannelSummary) = buildList {
+    add("${"%,d".format(s.videoCount)} videos")
+    if (s.trickCount > 0 || s.contestCount == 0) add("${"%,d".format(s.trickCount)} in Tricks")
+    if (s.contestCount > 0) add("${"%,d".format(s.contestCount)} in Contests")
+}.joinToString(" · ")
 
 /** A channel that can be added: an Add button, or "Added" once it's in the library. */
 @Composable
