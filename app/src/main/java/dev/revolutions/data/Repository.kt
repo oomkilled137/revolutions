@@ -27,7 +27,7 @@ data class BuiltInChannel(val handle: String, val name: String, val contest: Boo
 /**
  * Contest channels, for footage to slow down and loop: every division's freestyles, placed and
  * named in the title. Checked on YouTube in December 2026; the sizes are their upload counts
- * then. Showdowns (Jacob Gross's YoYo Showdown) are on @g2jake, found by title.
+ * then. Jacob Gross's YoYo Showdown is on @g2jake, found by title.
  */
 val CONTEST_CHANNELS = listOf(
     BuiltInChannel("@InternationalYoYoFederation", "International YoYo Federation (Worlds)", contest = true),
@@ -39,6 +39,7 @@ val CONTEST_CHANNELS = listOf(
     BuiltInChannel("@AXELYOYO", "AXEL YO-YO CUP", contest = true),
     BuiltInChannel("@czechyoyo", "Česká Yoyo Asociace", contest = true),
     BuiltInChannel("@canadianyoyoassociation", "Canadian Yo-yo Association", contest = true),
+    BuiltInChannel("@canopy.collection", "Canopy Collection", contest = true), // showdown battles, e.g. Stargazing Night Osaka
 )
 
 /**

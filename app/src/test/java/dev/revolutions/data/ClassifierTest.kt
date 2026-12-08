@@ -74,11 +74,17 @@ class ClassifierTest {
             "KNYC2026 SIDETRACK 1A Final 8th 이준호",
             "#JJ26 OpenA 22nd Kikunoshin Yamamoto",
             "[AXELYC 2025] 1A Preliminary 17th - 44nollieYoshinori",
+            // Canopy Collection's showdowns.
+            "Leonid Nemchik vs Aliyah Tan at Stargazing Night Yo yo Battle Osaka #canopycollection",
+            "Showdown Saturday #8 Loris Rosa Vs Patrick Canny",
         ).forEach { assertEquals(it, CONTEST, kind(it)) }
         // A lesson that mentions a contest or a placing is still a lesson.
         assertEquals(TUTORIAL, kind("5th Dimension - Yo-Yo Trick Tutorial"))
         assertEquals(TUTORIAL, kind("How to write a contest freestyle - tips"))
         assertEquals(TUTORIAL, kind("Battle Axe - Yo-Yo Trick"))
+        // Comparing two things isn't a battle.
+        assertEquals(TUTORIAL, kind("Gyro Flop vs Reverse Gyro Flop - Tutorial"))
+        assertEquals(OTHER, kind("Shutter vs Gnarwhal - Review"))
         // A placing in a date isn't a result.
         assertEquals(OTHER, kind("[September 27th. 10PM EDT] Yo-Yo Live Stream REWIND TV"))
     }
@@ -88,6 +94,7 @@ class ClassifierTest {
             "AP Yo-yo Open 2026 Official Full Highlights",
             "AP Yo-Yo Open Guest Performance: Rei Iwakura",
             "[After Movie] AXEL YO-YO CUP -2026-",
+            "Canopy Collection Presents: Stargazing Night Osaka",
             "Recap video - Czech Yoyo Nationals 2026",
             "#JJ26 Compulsory Trick Basic #03 Taichi Tokumoto",
         ).forEach { assertEquals(it, CONTEST, kind(it, contestChannel = true)) }

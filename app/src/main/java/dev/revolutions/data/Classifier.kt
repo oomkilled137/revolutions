@@ -18,7 +18,7 @@ object Classifier {
      * Bump whenever the rules change: stored videos are then re-classified on the next
      * launch, offline, from their saved title, duration, livestream flag and channel.
      */
-    const val VERSION = 4
+    const val VERSION = 5
 
     /** Premieres also report live details, so only long broadcasts count as livestreams. */
     private const val LIVESTREAM_MIN_SEC = 15 * 60
@@ -35,10 +35,13 @@ object Classifier {
     /** Streams and recaps: not tutorials, but on a contest's own channel they're its footage. */
     private val streamOrRecap = Regex("""\b(live ?streams?|streams?|live|recap)\b""", RegexOption.IGNORE_CASE)
 
-    /** Contest and showdown footage: rounds, divisions' finals, battles, named contests. */
+    /**
+     * Contest and showdown footage: rounds, divisions' finals, battles ("Adam Schultz vs Andrew
+     * Maider"), named contests.
+     */
     private val contest = Regex(
         """\b(contests?|championships?|nationals|showdowns?|battles?|finals?|semi[- ]?finals?|prelims?|""" +
-            """preliminary|qualifiers?|freestyles?|worlds|compulsor(y|ies)|""" +
+            """preliminary|qualifiers?|freestyles?|worlds|compulsor(y|ies)|vs\.?|versus|""" +
             // Contest names: WYYC2026, NYYC, APYYC…
             """[a-z]*yyc\d*)\b""",
         RegexOption.IGNORE_CASE,
