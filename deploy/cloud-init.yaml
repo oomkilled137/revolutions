@@ -1,0 +1,10 @@
+#cloud-config
+# Paste this into Oracle's "Create compute instance" page: Show advanced options >
+# Management > Initialization script > Paste cloud-init script.
+# It fetches only the deploy/ folder of the repository and runs setup.sh on first boot.
+# Works with Ubuntu 24.04 and EL9 images. Progress: sudo tail -f /var/log/cloud-init-output.log
+runcmd:
+  - command -v git || (apt-get update -q && apt-get install -yq git) || dnf -y install git
+  - git clone --depth 1 --filter=blob:none --sparse --branch main https://github.com/oomkilled137/revolutions.git /opt/revolutions
+  - git -C /opt/revolutions sparse-checkout set deploy
+  - /opt/revolutions/deploy/setup.sh

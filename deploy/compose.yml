@@ -1,0 +1,67 @@
+# Revolutions server stack: one file for production (Oracle) and staging (home host).
+# Secrets come from .env next to this file (copy .env.example). See README.md.
+#
+#   docker compose up -d                 # db, web, cloudflared: enough to test the tunnel and backups
+#   docker compose --profile app up -d   # adds the API, once its image exists (#21)
+name: revolutions
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-revolutions}
+      POSTGRES_USER: ${POSTGRES_USER:-revolutions}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    # Sized for a 12 GB machine; Postgres is only reachable inside this compose network.
+    command: [postgres, -c, shared_buffers=1GB, -c, effective_cache_size=4GB, -c, max_connections=50]
+    shm_size: 256mb
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    profiles: [app]
+    image: ${API_IMAGE:-ghcr.io/oomkilled137/revolutions-server:latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-revolutions}
+      DATABASE_USER: ${POSTGRES_USER:-revolutions}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+      GOOGLE_WEB_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}
+      TOKEN_SIGNING_KEY: ${TOKEN_SIGNING_KEY:-}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-}
+
+  # Serves the web app's files and passes /api/* to the API (#27). Until the web image exists it
+  # serves deploy/site, a placeholder page, so the tunnel can be tested end to end.
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro,Z
+      - ./site:/srv:ro,Z
+      - caddy_data:/data
+
+  # Outbound-only connection to Cloudflare; no ports are published on the host.
+  # Public hostnames are set on the tunnel in Cloudflare (see README.md).
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+    extra_hosts:
+      # Lets the tunnel reach the host's sshd for ssh.<domain>.
+      - host.docker.internal:host-gateway
+
+volumes:
+  pgdata:
+  caddy_data:
