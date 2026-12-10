@@ -20,7 +20,8 @@ Compute > Instances > **Create instance**:
 
 - **Image:** Canonical Ubuntu 24.04 (pick the aarch64 build; the console usually offers the matching one once the shape is set). Oracle Linux 9 or Rocky Linux 9 work with the same scripts.
 - **Shape:** Ampere > `VM.Standard.A1.Flex`, 2 OCPUs, 12 GB memory (the free allowance goes up to 4 and 24).
-  If it says "out of host capacity", try another availability domain, or try again later.
+  If it says "out of host capacity", try another availability domain, or try again later. If every
+  domain is full, `oracle-launch-retry.sh` keeps trying from Oracle Cloud Shell until one has room.
 - **Networking:** create a new virtual cloud network and public subnet (the defaults), with a public IPv4 address. The public address is needed for outgoing traffic. Nothing will listen on it.
 - **SSH keys:** upload your public key.
 - **Boot volume:** 100 GB (the free allowance is 200 GB in total).
