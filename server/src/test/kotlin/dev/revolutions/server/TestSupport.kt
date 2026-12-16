@@ -43,14 +43,19 @@ object TestPostgres {
     }
     private val counter = AtomicInteger()
 
-    fun freshDatabase(): Database {
+    fun freshDatabase(): Database = Database.connect(freshUrl(), user, password, poolSize = 4)
+
+    /** A new, empty database's JDBC URL (log in with [user] and [password]). */
+    fun freshUrl(): String {
         val name = "t${counter.incrementAndGet()}"
         DriverManager.getConnection(container.jdbcUrl, container.username, container.password).use { c ->
             c.createStatement().use { it.execute("create database $name") }
         }
-        val url = container.jdbcUrl.replace(Regex("/[^/?]+(\\?|$)"), "/$name$1")
-        return Database.connect(url, container.username, container.password, poolSize = 4)
+        return container.jdbcUrl.replace(Regex("/[^/?]+(\\?|$)"), "/$name$1")
     }
+
+    val user: String get() = container.username
+    val password: String get() = container.password
 }
 
 /** A clock tests can move forward. */

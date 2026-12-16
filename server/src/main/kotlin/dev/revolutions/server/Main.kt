@@ -35,8 +35,11 @@ fun main() {
     if (config.youtubeApiKey.isEmpty()) {
         log.warn("YOUTUBE_API_KEY isn't set: no imports, sync or refresh (the hard stop still runs)")
     }
-    // The catalog's background work (#24, #45) runs for the life of the process.
-    ctx.catalog.start(CoroutineScope(Dispatchers.IO + SupervisorJob()), youtubeEnabled = config.youtubeApiKey.isNotEmpty())
+    // The catalog's background work (#24, #45) runs for the life of the process, on whichever
+    // instance holds the lease (#62: one at a time, however many hosts run the API).
+    val lease = WorkerLease.forDatabase(config.databaseUrl, config.databaseUser, config.databasePassword)
+    Runtime.getRuntime().addShutdownHook(Thread { lease.close() })
+    ctx.catalog.start(CoroutineScope(Dispatchers.IO + SupervisorJob()), youtubeEnabled = config.youtubeApiKey.isNotEmpty(), lease = lease)
     log.info("Revolutions server {} listening on {}", config.version, config.port)
     embeddedServer(Netty, port = config.port) { module(ctx) }.start(wait = true)
 }

@@ -347,13 +347,32 @@ class CatalogService(
      * Starts the background work: on start, resume imports, re-run core if it changed and make
      * sure the built-ins are there; then the refresh daily (before anything else spends quota),
      * the hard stop hourly, the sync every [CatalogSchedule.syncEvery], and imports continuously.
+     *
+     * With a [lease], only the instance holding it does any of this (#62: every host runs the
+     * API). The others check on every tick and take over when the holder goes away; the new
+     * holder starts with the start-up steps, so imports left running by the old one resume.
      */
-    fun start(scope: CoroutineScope, youtubeEnabled: Boolean = true) = scope.launch {
-        guarded("startup") { requeueInterrupted(); reprocessOutdated() }
+    fun start(scope: CoroutineScope, youtubeEnabled: Boolean = true, lease: WorkerLease? = null) = scope.launch {
+        var leading = false
         var lastDaily = Instant.EPOCH
         var lastHardStop = Instant.EPOCH
         var builtInsChecked = Instant.EPOCH
         while (isActive) {
+            val nowLeading = lease?.check() ?: true
+            if (nowLeading != leading) {
+                leading = nowLeading
+                if (leading) {
+                    if (lease != null) log.info("This instance runs the background jobs now")
+                    guarded("startup") { requeueInterrupted(); reprocessOutdated() }
+                    lastDaily = Instant.EPOCH; lastHardStop = Instant.EPOCH; builtInsChecked = Instant.EPOCH
+                } else {
+                    log.info("Another instance runs the background jobs now")
+                }
+            }
+            if (!leading) {
+                delay(schedule.tick.toMillis())
+                continue
+            }
             if (youtubeEnabled && Duration.between(lastDaily, now()) >= Duration.ofDays(1)) {
                 guarded("refresh") { refreshStale() }
                 lastDaily = now()

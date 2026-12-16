@@ -107,6 +107,24 @@ To restore production's backup onto staging for a drill, run `restore.sh` on the
 
 `deploy/smoke-test.sh` runs this backup → wipe → restore cycle in CI on every server change, against a local S3 server.
 
+## Production on three hosts (#62)
+
+Production outgrew the one-host layout above: it runs on three Oracle A1 hosts, one per availability domain, and every host serves. `deploy/compose.yml` still describes a single self-contained host (staging, a restore drill, local runs). Production's shared parts, the Postgres cluster, the tunnel and each host's front door, are set up from a separate, private infrastructure repository, because they also serve other projects. What the server itself has to do on such a cluster:
+
+```
+               ┌─ host 1: cloudflared ─ Caddy ─┐      ┌─ api + web on host 1 ─┐
+Cloudflare ────┼─ host 2: cloudflared ─ Caddy ─┼──────┼─ api + web on host 2 ─┼── Postgres (Patroni:
+  (one tunnel) └─ host 3: cloudflared ─ Caddy ─┘      └─ api + web on host 3 ─┘    1 primary, 2 replicas)
+```
+
+- **Every request path survives one host.** The tunnel runs on all three hosts as replicas. Each host's Caddy lists all three hosts' `api` (and `web`) as upstreams, with active health checks on `/health`, so a host whose cloudflared is connected but whose API is down still answers. On the web app's hostname, Caddy sends `/api/*` straight to the API upstreams (prefix stripped), as the `web` container would.
+- **Writes go to the primary.** `DATABASE_URL` lists every Postgres node and asks for the writable one: `jdbc:postgresql://<node1>:5432,<node2>:5432,<node3>:5432/revolutions?targetServerType=primary`. Flyway runs on start through the same URL, so it always migrates the primary. After a failover, the pool's broken connections are replaced and land on the new primary.
+- **The background work runs on one instance.** Imports, the scheduled sync, the 30-day refresh and the hard stop run only on the instance holding a Postgres session-level advisory lock (`WorkerLease`, key 6262). The other instances check every 20 seconds and take over when the holder stops or its database session ends, for example in a failover; the new holder starts by requeueing imports the old one left running, which resume from their saved page.
+- **Migrations stay compatible with the previous release.** A deploy updates one host at a time, so for a while both versions run against the same database: add columns and tables first, and remove them in a later release.
+- **Deploys are rolling.** One host at a time: build, restart, wait for `/health` to answer 200, then the next host. There's no timer that pulls on every host at once.
+- **One nightly backup.** The `pg_dump` to R2 runs only on the host that currently holds the Patroni primary.
+- **Failover** is Patroni with etcd on all three hosts, with automatic failover paused until the drills in #62 have passed. The runbook (switchover, manual failover, break glass, rejoining a node) is in the infrastructure repository.
+
 ## Local development
 
 ```sh
