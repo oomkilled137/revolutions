@@ -1,6 +1,10 @@
 package dev.revolutions.server
 
 import io.ktor.client.request.get
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import kotlin.test.Test
@@ -20,6 +24,15 @@ class HealthTest {
         val r = client.get("/nope")
         assertEquals(HttpStatusCode.NotFound, r.status)
         assertTrue(r.bodyAsText().contains("not_found"))
+    }
+
+    @Test fun malformedBodiesAreJson400s() = withServer {
+        val r = client.post("/auth/google") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"wrong":"shape"}""")
+        }
+        assertEquals(HttpStatusCode.BadRequest, r.status)
+        assertTrue(r.bodyAsText().contains("bad_request"))
     }
 
     @Test fun configComesFromTheEnvironment() {

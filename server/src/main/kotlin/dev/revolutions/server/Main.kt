@@ -6,6 +6,7 @@ import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.compression.Compression
 import io.ktor.server.plugins.compression.gzip
@@ -69,6 +70,10 @@ fun Application.module(ctx: AppContext) {
     }
     install(StatusPages) {
         exception<ApiException> { call, e -> call.respond(e.status, ApiError(e.error, e.message)) }
+        // A body that isn't the JSON a route expects is the client's mistake, not a server error.
+        exception<BadRequestException> { call, _ ->
+            call.respond(HttpStatusCode.BadRequest, ApiError("bad_request", "The request body isn't valid for this endpoint."))
+        }
         exception<QuotaExceeded> { call, e -> call.respond(HttpStatusCode.TooManyRequests, ApiError("quota_exceeded", e.message)) }
         exception<YouTubeException> { call, e ->
             log.warn("YouTube error on {}: {}", call.request.path(), e.message)
