@@ -679,7 +679,8 @@ private fun SheetPlayer(
             // Zoomed in: a way back to the whole picture, shown with the rest of the controls.
             AnimatedVisibility(
                 zoom.zoomed && controlsVisible, enter = fadeIn(), exit = fadeOut(tween(FADE_MS)),
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp),
+                // Under the back, rotation and speed buttons, so it never overlaps them.
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp),
             ) {
                 FilledTonalButton(
                     onClick = { zoom.reset(); wake() },
