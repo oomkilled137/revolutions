@@ -55,17 +55,12 @@ fun ContestsTab(repo: Repository, refreshing: Boolean, onRefresh: () -> Unit, on
     val playerList = rememberLazyListState()
     LaunchedEffect(query) { contestList.scrollToItem(0); divisionList.scrollToItem(0); playerList.scrollToItem(0) }
 
-    SearchField(query, { query = it }, "Search", Modifier.padding(horizontal = Dimens.screen, vertical = 8.dp))
-    Text(
-        "Filter By:",
-        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.sp),
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = Dimens.screen + 4.dp, bottom = 4.dp),
-    )
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen)) {
-        ContestsView.entries.forEachIndexed { i, v ->
-            SegmentedButton(view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, ContestsView.entries.size)) {
-                Text(v.label, maxLines = 1)
+    SearchAndViews(query, { query = it }) { modifier ->
+        SingleChoiceSegmentedButtonRow(modifier) {
+            ContestsView.entries.forEachIndexed { i, v ->
+                SegmentedButton(view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, ContestsView.entries.size)) {
+                    Text(v.label, maxLines = 1)
+                }
             }
         }
     }

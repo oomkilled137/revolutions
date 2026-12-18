@@ -24,6 +24,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.layout.*
@@ -31,6 +34,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -189,7 +194,14 @@ fun PlayerScreen(
 
     val overflowMenu = @Composable {
         PlayerMenu(
-            hideOverlay,
+            favorite = video?.favorite == true,
+            onToggleFavorite = {
+                video?.let { v ->
+                    video = v.copy(favorite = !v.favorite)
+                    scope.launch { repo.toggleFavorite(v.id) }
+                }
+            },
+            hideOverlay = hideOverlay,
             onToggleOverlay = {
                 hideOverlay = !hideOverlay
                 YouTubeOverlayHack.setEnabled(context, hideOverlay)
@@ -598,12 +610,21 @@ private fun SheetPlayer(
             }
         },
     ) {
+        // Pinch to zoom into part of the video (two fingers; one finger works as before). Turning
+        // the screen changes the video's size, which starts it over at normal size.
+        val zoom = remember { VideoZoom() }
+        val videoBounds = remember { arrayOf(Rect.Zero) }
         Box(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout),
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)
+                .pinchToZoom(zoom) { videoBounds[0] },
             // Vertical videos sit at the top, so the bar mostly covers the black space below.
             contentAlignment = if (aspect < 1f) Alignment.TopCenter else Alignment.Center,
         ) {
-            player(Modifier.aspectRatio(aspect))
+            player(
+                Modifier.aspectRatio(aspect)
+                    .onPlaced { val b = it.boundsInParent(); if (b.size != videoBounds[0].size) zoom.reset(); videoBounds[0] = b }
+                    .zoomedBy(zoom),
+            )
             // A tap on the video toggles the controls: it shows the centre play/pause button (and,
             // while paused, the frame buttons beside it) and brings the bar back if it's hidden or
             // faded; a tap beside the buttons while they're showing fades them away. A double tap
@@ -654,6 +675,16 @@ private fun SheetPlayer(
                     style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 24.dp, vertical = 12.dp),
                 )
+            }
+            // Zoomed in: a way back to the whole picture, shown with the rest of the controls.
+            AnimatedVisibility(
+                zoom.zoomed && controlsVisible, enter = fadeIn(), exit = fadeOut(tween(FADE_MS)),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = { zoom.reset(); wake() },
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.Black.copy(alpha = 0.6f), contentColor = Color.White),
+                ) { Text("%.1f× · Reset zoom".format(zoom.scale)) }
             }
             // Play/pause in the middle of the screen, with the frame buttons either side when paused.
             AnimatedVisibility(centerVisible, enter = fadeIn(), exit = fadeOut(tween(FADE_MS)), modifier = Modifier.align(Alignment.Center)) {
@@ -731,11 +762,24 @@ private fun SheetPlayer(
 }
 
 @Composable
-private fun PlayerMenu(hideOverlay: Boolean, onToggleOverlay: () -> Unit, mirror: Boolean, onToggleMirror: () -> Unit) {
+private fun PlayerMenu(
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    hideOverlay: Boolean,
+    onToggleOverlay: () -> Unit,
+    mirror: Boolean,
+    onToggleMirror: () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
         DropdownMenu(open, { open = false }) {
+            // The same wording and icons as a list row's long-press menu.
+            DropdownMenuItem(
+                text = { Text(if (favorite) "Remove from favorites" else "Add to favorites") },
+                leadingIcon = { Icon(if (favorite) Icons.Outlined.StarBorder else Icons.Default.Star, null) },
+                onClick = { open = false; onToggleFavorite() },
+            )
             DropdownMenuItem(
                 text = { Text("Mirror video (left-handed)") },
                 trailingIcon = { Checkbox(mirror, onCheckedChange = null) },

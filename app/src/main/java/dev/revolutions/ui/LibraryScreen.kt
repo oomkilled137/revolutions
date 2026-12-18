@@ -94,6 +94,7 @@ fun HomeScreen(
         if (channels?.isEmpty() == true && !offeredSources) { offeredSources = true; onSources() }
     }
 
+    val landscape = isLandscape()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -105,7 +106,7 @@ fun HomeScreen(
             )
         },
         bottomBar = {
-            NavigationBar {
+            if (!landscape) NavigationBar {
                 HomeTab.entries.forEach { t ->
                     NavigationBarItem(
                         modifier = if (t == HomeTab.Channels) Modifier.tutorialTarget(TutorialStep.ChannelsTab) else Modifier,
@@ -119,7 +120,20 @@ fun HomeScreen(
         },
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
+      Row(Modifier.padding(pad).fillMaxSize()) {
+        // Landscape: the tabs move to a rail down the side, leaving the height to the list.
+        if (landscape) NavigationRail {
+            HomeTab.entries.forEach { t ->
+                NavigationRailItem(
+                    modifier = if (t == HomeTab.Channels) Modifier.tutorialTarget(TutorialStep.ChannelsTab) else Modifier,
+                    selected = tab == t,
+                    onClick = { tab = t },
+                    icon = { Icon(t.icon, null) },
+                    label = { Text(t.label) },
+                )
+            }
+        }
+        Column(Modifier.weight(1f).fillMaxHeight()) {
             SyncStatusLine(status)
             val list = channels
             when {
@@ -132,6 +146,7 @@ fun HomeScreen(
                 else -> ChannelsTab(repo, list, refreshing, ::refresh, onOpenChannel, onSources)
             }
         }
+      }
     }
 }
 
@@ -187,19 +202,8 @@ private fun TricksTab(
         ChangeTrickDialog(repo, VideoWithChannel(v, channelTitle), index, onDone = { changingTrick = null })
     }
 
-    SearchField(query, { query = it }, "Search", Modifier.padding(horizontal = Dimens.screen, vertical = 8.dp))
-    Text(
-        "Filter By:",
-        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.sp),
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = Dimens.screen + 4.dp, bottom = 4.dp),
-    )
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.screen),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+    SearchAndViews(query, { query = it }) { modifier ->
+        SingleChoiceSegmentedButtonRow(modifier) {
             TricksView.entries.forEachIndexed { i, v ->
                 SegmentedButton(
                     view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, TricksView.entries.size),

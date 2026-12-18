@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 
 /**
@@ -216,5 +217,40 @@ fun EmptyState(text: String, action: (@Composable () -> Unit)? = null) {
                 action()
             }
         }
+    }
+}
+
+/**
+ * Landscape on a phone or handheld: little height, so the home screen trades its bottom bar for
+ * a side rail and puts the search box and view buttons on one row.
+ */
+@Composable
+fun isLandscape(): Boolean =
+    androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+/**
+ * The search box and a tab's view buttons ([views], given the width to fill): stacked under a
+ * "Filter By:" label in portrait, side by side in landscape.
+ */
+@Composable
+fun SearchAndViews(query: String, onQuery: (String) -> Unit, views: @Composable (Modifier) -> Unit) {
+    if (isLandscape()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Dimens.screen, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SearchField(query, onQuery, "Search", Modifier.weight(1f))
+            views(Modifier.weight(1f))
+        }
+    } else {
+        SearchField(query, onQuery, "Search", Modifier.padding(horizontal = Dimens.screen, vertical = 8.dp))
+        Text(
+            "Filter By:",
+            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.sp),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = Dimens.screen + 4.dp, bottom = 4.dp),
+        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen)) { views(Modifier.weight(1f)) }
     }
 }
