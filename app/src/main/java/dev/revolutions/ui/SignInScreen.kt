@@ -33,6 +33,9 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import dev.revolutions.BuildConfig
@@ -82,6 +85,8 @@ fun SignInScreen(signIn: suspend (idToken: String) -> Unit, onSkip: () -> Unit) 
                             throw e
                         } catch (_: GetCredentialCancellationException) {
                             // Closed the account picker.
+                        } catch (_: GetCredentialProviderConfigurationException) {
+                            error = playServicesProblem(context as Activity)
                         } catch (e: ServerException) {
                             error = e.message
                         } catch (e: Exception) {
@@ -104,6 +109,32 @@ fun SignInScreen(signIn: suspend (idToken: String) -> Unit, onSkip: () -> Unit) 
             TextButton(onClick = onSkip, enabled = !busy) { Text("Not now") }
         }
     } }
+}
+
+/** Credential Manager's own minimum Play services version (androidx.credentials 1.5.0). */
+private const val MIN_PLAY_SERVICES = 230815045
+
+/**
+ * Credential Manager found no way to sign in, which on Android 13 and below means it judged
+ * Play services unusable, and it doesn't say why. Ask Play services directly, offer Google's
+ * own fix where there is one, and show the result code so a user can report it.
+ */
+private fun playServicesProblem(activity: Activity): String {
+    val availability = GoogleApiAvailability.getInstance()
+    val code = availability.isGooglePlayServicesAvailable(activity, MIN_PLAY_SERVICES)
+    if (code != ConnectionResult.SUCCESS && availability.isUserResolvableError(code)) {
+        availability.getErrorDialog(activity, code, 0)?.show()
+    }
+    val reason = when (code) {
+        ConnectionResult.SUCCESS -> "Google Play services looks fine, but sign-in still couldn't use it"
+        ConnectionResult.SERVICE_MISSING -> "Google Play services isn't installed, or this app can't see it"
+        ConnectionResult.SERVICE_VERSION_UPDATE_REQUIRED -> "Google Play services needs an update"
+        ConnectionResult.SERVICE_UPDATING -> "Google Play services is updating; try again in a minute"
+        ConnectionResult.SERVICE_DISABLED -> "Google Play services is turned off"
+        ConnectionResult.SERVICE_INVALID -> "this device's Google Play services isn't genuine"
+        else -> "Google Play services isn't available"
+    }
+    return "Google sign-in isn't available on this device: $reason (Play services code $code, Android ${android.os.Build.VERSION.SDK_INT})."
 }
 
 /** Shows Google's account picker and returns the chosen account's ID token for the server. */
