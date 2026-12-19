@@ -25,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -183,9 +184,12 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
 
     changing?.let { v -> ChangeTrickDialog(repo, VideoWithChannel(v, title), index, onDone = { changing = null }) }
 
-    Scaffold(
+    // The top bar slides away as the list scrolls down and comes back on any scroll up.
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    Scaffold(modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection), 
         topBar = {
             TopAppBar(
+            scrollBehavior = scrollBehavior,
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (channel != null) {

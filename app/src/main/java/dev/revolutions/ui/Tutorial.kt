@@ -82,7 +82,7 @@ enum class TutorialStep(
     RotationLock("Turn your phone and the video turns with it. This button locks the screen the way it is.", button = "Next"),
     MoreVideos("Pull this bar up for your saved loops, and other videos of the same trick from every channel.", button = "Next"),
     Leave("Tap back to return to the list."),
-    LongPress("Long-press a video for its options: favorite, change its trick, or move it out of Tricks."),
+    LongPress("Tap a video's heart to keep it in Favorites. Long-press it for its other options: change its trick, or move it out of Tricks."),
     /** Only for people who finished the player tour: what's new, before the element steps. */
     ElementsIntro(
         "New: tutorials are labelled with the mounts and elements they teach, like a slack or a GT, grouped into types. Here's how to find them.",

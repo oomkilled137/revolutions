@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,7 +88,7 @@ fun ContestsTab(repo: Repository, refreshing: Boolean, onRefresh: () -> Unit, on
                     Button(onClick = onSources) { Text("Choose channels") }
                 }
                 query.isNotBlank() -> EmptyState("No $what matches \"$query\".")
-                onlyFav -> EmptyState("No favorites yet. Tap a video's star to add one.")
+                onlyFav -> EmptyState("No favorites yet. Tap a video's heart to add one.")
                 else -> EmptyState("No ${what}s yet.")
             }
             return@PullToRefreshBox
@@ -148,12 +149,12 @@ private fun PlayerRow(p: PlayerGroup, onClick: () -> Unit) = MediaRow(
 
 /** One freestyle: tap to watch, long-press for the same options as any video row. */
 @Composable
-private fun FreestyleRow(repo: Repository, f: Freestyle, subtitle: String?, onOpenVideo: (String) -> Unit) {
+private fun FreestyleRow(repo: Repository, f: Freestyle, subtitle: String?, onOpenVideo: (String) -> Unit, title: String = f.title) {
     val scope = rememberCoroutineScope()
     VideoRow(
         f.video,
         showTricksState = false,
-        title = f.title,
+        title = title,
         subtitle = subtitle,
         accentSubtitle = false,
         onOpen = { onOpenVideo(f.video.id) },
@@ -166,8 +167,11 @@ private fun FreestyleRow(repo: Repository, f: Freestyle, subtitle: String?, onOp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ContestPage(title: String, supporting: String? = null, onBack: () -> Unit, content: @Composable (PaddingValues) -> Unit) {
-    Scaffold(topBar = {
+    // The top bar slides away as the list scrolls down and comes back on any scroll up.
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    Scaffold(modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection), topBar = {
         TopAppBar(
+            scrollBehavior = scrollBehavior,
             title = {
                 Column {
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -255,7 +259,8 @@ fun ContestantScreen(repo: Repository, key: String, onOpenVideo: (String) -> Uni
         if (player == null) { if (index != null) NotFound("This player isn't in your library any more.", pad) else Box(Modifier.padding(pad)) { LoadingState() }; return@ContestPage }
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             sections(player.freestyles, { it.entry.year?.toString() ?: ContestIndex.YEAR_UNKNOWN }, { it.video.id }) { f ->
-                FreestyleRow(repo, f, playerLine(f), onOpenVideo)
+                // The page is the player's: which contest leads, their name underneath.
+                FreestyleRow(repo, f, subtitle = f.title, onOpenVideo = onOpenVideo, title = playerLine(f).ifEmpty { f.video.title })
             }
         }
     }

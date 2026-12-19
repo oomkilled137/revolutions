@@ -5,13 +5,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.RemoveCircleOutline
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.DpOffset
@@ -26,12 +24,12 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 /**
- * Every video the user has watched, most recent first, under a heading per day. Kept on the
- * device only. Long-press a video to take it out; the top bar's button clears it all.
+ * The History tab: every video the user has watched, most recent first, under a heading per day.
+ * Kept on the device only. Long-press a video to take it out; Clear history at the top clears it
+ * all (in the list rather than a top bar, which landscape doesn't have).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HistoryScreen(repo: Repository, onOpen: (String) -> Unit, onBack: () -> Unit) {
+fun HistoryTab(repo: Repository, onOpen: (String) -> Unit) {
     val history by repo.history.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
@@ -42,46 +40,41 @@ fun HistoryScreen(repo: Repository, onOpen: (String) -> Unit, onBack: () -> Unit
         if (snack.showSnackbar(msg, actionLabel = "Undo", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) undo()
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snack) },
-        topBar = {
-            TopAppBar(
-                title = { Text("History") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                actions = {
-                    if (!history.isNullOrEmpty()) IconButton(onClick = { confirmClear = true }) {
-                        Icon(Icons.Default.DeleteSweep, "Clear history")
-                    }
-                },
-            )
-        },
-    ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
-            val list = history
-            when {
-                list == null -> Unit
-                list.isEmpty() -> EmptyState("Videos you watch will appear here, most recent first.")
-                else -> {
-                    val days = remember(list) { list.groupBy { day(it.video.lastPlayedAt!!) } }
-                    LazyColumn(Modifier.fillMaxSize()) {
-                        days.forEach { (day, videos) ->
-                            item(key = "day-$day") { SectionHeader(dayLabel(day)) }
-                            items(videos, key = { it.video.id }) { vc ->
-                                HistoryRow(
-                                    vc,
-                                    onOpen = { onOpen(vc.video.id) },
-                                    onFavorite = { scope.launch { repo.toggleFavorite(vc.video.id) } },
-                                    onRemove = {
-                                        scope.launch { offerUndo("Removed from history", repo.removeFromHistory(vc.video.id)) }
-                                    },
-                                    modifier = Modifier.animateItem(),
-                                )
+    Box(Modifier.fillMaxSize()) {
+        val list = history
+        when {
+            list == null -> LoadingState()
+            list.isEmpty() -> EmptyState("Videos you watch will appear here, most recent first.")
+            else -> {
+                val days = remember(list) { list.groupBy { day(it.video.lastPlayedAt!!) } }
+                LazyColumn(Modifier.fillMaxSize()) {
+                    item(key = "clear") {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { confirmClear = true }) {
+                                Icon(Icons.Default.DeleteSweep, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Clear history")
                             }
+                        }
+                    }
+                    days.forEach { (day, videos) ->
+                        item(key = "day-$day") { SectionHeader(dayLabel(day)) }
+                        items(videos, key = { it.video.id }) { vc ->
+                            HistoryRow(
+                                vc,
+                                onOpen = { onOpen(vc.video.id) },
+                                onFavorite = { scope.launch { repo.toggleFavorite(vc.video.id) } },
+                                onRemove = {
+                                    scope.launch { offerUndo("Removed from history", repo.removeFromHistory(vc.video.id)) }
+                                },
+                                modifier = Modifier.animateItem(),
+                            )
                         }
                     }
                 }
             }
         }
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
     }
 
     if (confirmClear) {
@@ -122,16 +115,9 @@ private fun HistoryRow(
             onClick = onOpen,
             onLongClick = { menu = true },
         ) {
-            if (v.favorite) {
-                Icon(Icons.Default.Star, "Favorite", Modifier.padding(end = 12.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
-            }
+            FavoriteButton(v.favorite, onFavorite)
         }
         DropdownMenu(menu, { menu = false }, offset = DpOffset(Dimens.screen, 0.dp)) {
-            DropdownMenuItem(
-                text = { Text(if (v.favorite) "Remove from favorites" else "Add to favorites") },
-                leadingIcon = { Icon(if (v.favorite) Icons.Outlined.StarBorder else Icons.Default.Star, null) },
-                onClick = { menu = false; onFavorite() },
-            )
             DropdownMenuItem(
                 text = { Text("Remove from history") },
                 leadingIcon = { Icon(Icons.Default.RemoveCircleOutline, null) },

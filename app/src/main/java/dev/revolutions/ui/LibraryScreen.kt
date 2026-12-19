@@ -1,6 +1,11 @@
 package dev.revolutions.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -8,13 +13,16 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,13 +46,20 @@ private enum class HomeTab(val label: String, val icon: ImageVector) {
     Tricks("Tricks", Icons.Default.School),
     Contests("Contests", Icons.Default.EmojiEvents),
     Channels("Channels", Icons.Default.Subscriptions),
+    Favorites("Favorites", Icons.Default.Favorite),
+    History("History", Icons.Default.History),
+    Settings("Settings", Icons.Default.Settings),
 }
 
 /**
- * The app's main screen: Tricks (tutorials from every channel), Contests (contest freestyles by
- * contest, division and player) and Channels (a grid of the
- * library's channels; each opens a page with just that channel's videos), switched by the
- * bottom bar.
+ * The app's main screen, its tabs the same as the web app's: Tricks (tutorials from every
+ * channel), Contests (contest freestyles by contest, division and player), Channels (a grid of
+ * the library's channels; each opens a page with just that channel's videos), Favorites,
+ * History and Settings.
+ *
+ * Portrait: a top bar with the tab's name and a bottom bar of tabs, both sliding away while a
+ * list scrolls down and back as soon as it scrolls up. Landscape: no top bar, and the tabs (with
+ * Admin, for an admin) in a rail down the side, so the list gets the height.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,8 +72,9 @@ fun HomeScreen(
     onOpenChannel: (channelId: String) -> Unit,
     onOpenContest: (ContestRoute) -> Unit,
     onSources: () -> Unit,
-    onHistory: () -> Unit,
-    onSettings: () -> Unit,
+    settings: Settings,
+    /** Client build only: the account section of Settings. */
+    account: AccountSection?,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Tricks) }
     val scope = rememberCoroutineScope()
@@ -95,48 +111,96 @@ fun HomeScreen(
     }
 
     val landscape = isLandscape()
+    // Hide on scroll (portrait): a list scrolled down by more than a few pixels slides the bars
+    // away; any scroll up brings them back. Never during the tour, which points at them.
+    var barsHidden by remember { mutableStateOf(false) }
+    val hideOnScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -HIDE_SCROLL_PX) barsHidden = true
+                else if (available.y > HIDE_SCROLL_PX) barsHidden = false
+                return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(tab, landscape) { barsHidden = false }
+    val showBars = !barsHidden || tutorial?.step != null
+
+    fun tabModifier(t: HomeTab) = when (t) {
+        HomeTab.Channels -> Modifier.tutorialTarget(TutorialStep.ChannelsTab)
+        HomeTab.Settings -> Modifier.tutorialTarget(TutorialStep.Settings)
+        else -> Modifier
+    }
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(tab.label) },
-                actions = {
-                    IconButton(onClick = onHistory) { Icon(Icons.Default.History, "History") }
-                    IconButton(onClick = onSettings, modifier = Modifier.tutorialTarget(TutorialStep.Settings)) { Icon(Icons.Default.Settings, "Settings") }
-                },
-            )
+            if (!landscape) AnimatedVisibility(showBars, enter = expandVertically(), exit = shrinkVertically()) {
+                TopAppBar(title = { Text(tab.label) })
+            }
         },
         bottomBar = {
-            if (!landscape) NavigationBar {
+            if (!landscape) AnimatedVisibility(showBars, enter = expandVertically(expandFrom = Alignment.Top), exit = shrinkVertically(shrinkTowards = Alignment.Top)) {
+                NavigationBar {
+                    HomeTab.entries.forEach { t ->
+                        NavigationBarItem(
+                            modifier = tabModifier(t),
+                            selected = tab == t,
+                            onClick = { tab = t },
+                            icon = { Icon(t.icon, null) },
+                            label = { Text(t.label, maxLines = 1, softWrap = false) },
+                        )
+                    }
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(snack) },
+        // Landscape: the rail takes the start side's insets itself, the content the rest, so the
+        // cutout or navigation bar on that side isn't padded twice.
+        contentWindowInsets = if (landscape) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
+    ) { pad ->
+      Row(Modifier.padding(pad).fillMaxSize()) {
+        if (landscape) NavigationRail(windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)) {
+            // Seven items are taller than a phone held sideways: the rail scrolls.
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                 HomeTab.entries.forEach { t ->
-                    NavigationBarItem(
-                        modifier = if (t == HomeTab.Channels) Modifier.tutorialTarget(TutorialStep.ChannelsTab) else Modifier,
+                    NavigationRailItem(
+                        modifier = tabModifier(t),
                         selected = tab == t,
                         onClick = { tab = t },
                         icon = { Icon(t.icon, null) },
                         label = { Text(t.label) },
                     )
                 }
-            }
-        },
-        snackbarHost = { SnackbarHost(snack) },
-    ) { pad ->
-      Row(Modifier.padding(pad).fillMaxSize()) {
-        // Landscape: the tabs move to a rail down the side, leaving the height to the list.
-        if (landscape) NavigationRail {
-            HomeTab.entries.forEach { t ->
-                NavigationRailItem(
-                    modifier = if (t == HomeTab.Channels) Modifier.tutorialTarget(TutorialStep.ChannelsTab) else Modifier,
-                    selected = tab == t,
-                    onClick = { tab = t },
-                    icon = { Icon(t.icon, null) },
-                    label = { Text(t.label) },
-                )
+                account?.onAdmin?.let { admin ->
+                    NavigationRailItem(
+                        selected = false,
+                        onClick = admin,
+                        icon = { Icon(Icons.Default.AdminPanelSettings, null) },
+                        label = { Text("Admin") },
+                    )
+                }
             }
         }
-        Column(Modifier.weight(1f).fillMaxHeight()) {
+        Column(
+            Modifier.weight(1f).fillMaxHeight()
+                .then(if (landscape) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End)) else Modifier)
+                .nestedScroll(hideOnScroll),
+        ) {
             SyncStatusLine(status)
             val list = channels
             when {
+                tab == HomeTab.Favorites -> FavoritesTab(repo, onOpen)
+                tab == HomeTab.History -> HistoryTab(repo, onOpen)
+                tab == HomeTab.Settings -> SettingsTab(
+                    settings,
+                    // The tour runs on the Tricks tab.
+                    onShowTutorial = {
+                        tab = HomeTab.Tricks
+                        tutorial?.requestReplay()
+                        tutorial?.startIfNew(hasChannels = channels?.isNotEmpty() == true)
+                    },
+                    account,
+                )
                 list == null -> Unit
                 list.isEmpty() -> EmptyState("Pick the channels you want to learn from.") {
                     Button(onClick = onSources) { Text("Choose channels") }
@@ -149,6 +213,9 @@ fun HomeScreen(
       }
     }
 }
+
+/** How far one scroll step must move before the bars hide or come back, so a jitter doesn't. */
+private const val HIDE_SCROLL_PX = 4f
 
 private enum class TricksView(val label: String) { Videos("Videos"), ByTrick("Tricks"), Elements("Elements") }
 
@@ -243,7 +310,7 @@ private fun TricksTab(
             when {
                 tricks == null -> LoadingState()
                 tricks.isEmpty() && query.isNotBlank() -> EmptyState("No trick matches \"$query\".")
-                tricks.isEmpty() && onlyFav -> EmptyState("No favorites yet. Tap a video's star to add one.")
+                tricks.isEmpty() && onlyFav -> EmptyState("No favorites yet. Tap a video's heart to add one.")
                 else -> LazyColumn(Modifier.fillMaxSize(), state = trickList) {
                     if (showRecent) item(key = "recent") { RecentRow(recent, onOpen, onOpenLoop) }
                     items(tricks.orEmpty(), key = { it.key }) { g -> TrickRow(g) { onOpenTrick(g.key) } }
@@ -267,7 +334,7 @@ private fun TricksTab(
                     when {
                         status.running -> "Importing videos. They'll appear here as they arrive."
                         query.isNotBlank() -> "Nothing matches \"$query\"."
-                        onlyFav -> "No favorites yet. Tap a video's star to add one."
+                        onlyFav -> "No favorites yet. Tap a video's heart to add one."
                         hidden.isNotEmpty() && videos?.isNotEmpty() == true -> "Every video here includes a hidden element."
                         else -> "No tricks yet. Pull down to check for new videos."
                     },
@@ -339,7 +406,7 @@ internal fun SyncStatusLine(status: SyncStatus) {
 
 /**
  * A video in a list. Tap to watch; long-press for its options (favorite, trick, Tricks).
- * Favorites show a small star; there are no buttons on the row itself.
+ * The heart beside it adds or removes the favorite; the rest is behind a long-press.
  */
 @Composable
 internal fun VideoRow(
@@ -379,16 +446,9 @@ internal fun VideoRow(
             onClick = onOpen,
             onLongClick = { menu = true },
         ) {
-            if (v.favorite) {
-                Icon(Icons.Default.Star, "Favorite", Modifier.padding(end = 12.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
-            }
+            FavoriteButton(v.favorite, onFavorite)
         }
         DropdownMenu(menu, { menu = false }, offset = DpOffset(Dimens.screen, 0.dp)) {
-            DropdownMenuItem(
-                text = { Text(if (v.favorite) "Remove from favorites" else "Add to favorites") },
-                leadingIcon = { Icon(if (v.favorite) Icons.Outlined.StarBorder else Icons.Default.Star, null) },
-                onClick = { menu = false; onFavorite() },
-            )
             if (onChangeTrick != null && v.inTricks) {
                 DropdownMenuItem(
                     text = { Text("Change trick…") },

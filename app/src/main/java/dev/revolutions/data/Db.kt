@@ -263,6 +263,12 @@ interface YoyoDao {
            WHERE v.lastPlayedAt IS NOT NULL ORDER BY v.lastPlayedAt DESC"""
     )
     fun history(): Flow<List<VideoWithChannel>>
+    /** The Favorites tab: every favorite, newest video first (as on the web). */
+    @Query(
+        """SELECT v.*, c.title AS channelTitle FROM videos v JOIN channels c ON c.id = v.channelId
+           WHERE v.favorite = 1 ORDER BY v.publishedAt DESC"""
+    )
+    fun favorites(): Flow<List<VideoWithChannel>>
     @Query("UPDATE videos SET lastPlayedAt = :at WHERE id = :id") suspend fun setLastPlayed(id: String, at: Long?)
     @Query("UPDATE videos SET lastPlayedAt = NULL") suspend fun clearHistory()
     @Query("SELECT id, lastPlayedAt FROM videos WHERE lastPlayedAt IS NOT NULL") suspend fun playedAt(): List<PlayedAt>
