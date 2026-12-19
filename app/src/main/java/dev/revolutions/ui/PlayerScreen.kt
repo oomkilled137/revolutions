@@ -509,7 +509,9 @@ private fun SheetPlayer(
     val sheet = rememberBottomSheetScaffoldState(rememberStandardBottomSheetState(skipHiddenState = false))
     val expanded = sheet.bottomSheetState.targetValue == SheetValue.Expanded
     val hidden = sheet.bottomSheetState.targetValue == SheetValue.Hidden
-    BackHandler(enabled = expanded) { scope.launch { sheet.bottomSheetState.partialExpand() } }
+    // Pulled up, the sheet is a screen of its own, so the phone's back leaves the player for the
+    // list (like the back button in the corner) rather than just lowering the sheet.
+    BackHandler(enabled = expanded) { onBack() }
     // Pulled up, the sheet is an ordinary screen of lists: the phone's navigation buttons come
     // back with it, and go again when it's pulled down (the player is otherwise fullscreen).
     val activity = LocalActivity.current
