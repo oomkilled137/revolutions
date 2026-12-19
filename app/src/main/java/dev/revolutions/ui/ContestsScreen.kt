@@ -41,7 +41,7 @@ private fun count(n: Int, one: String, many: String = one + "s") = if (n == 1) "
 
 /**
  * Contest freestyles from every channel, read from their titles: by contest and year, by
- * division, or by player. Laid out like the Tricks tab: one search box, the views, Favorites.
+ * division, or by player. Laid out like the Tutorials tab: one search box and the views.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,13 +49,15 @@ fun ContestsTab(repo: Repository, refreshing: Boolean, onRefresh: () -> Unit, on
     val index by repo.contestIndex.collectAsState()
     val status by repo.status.collectAsState()
     var view by rememberSaveable { mutableStateOf(ContestsView.Contests) }
-    var onlyFav by rememberSaveable { mutableStateOf(false) }
+    // Favorites has its own page (the ⋮ menu), so the list has no Favorites filter.
+    val onlyFav = false
     var query by rememberSaveable { mutableStateOf("") }
     val contestList = rememberLazyListState()
     val divisionList = rememberLazyListState()
     val playerList = rememberLazyListState()
     LaunchedEffect(query) { contestList.scrollToItem(0); divisionList.scrollToItem(0); playerList.scrollToItem(0) }
 
+    HideOnScroll {
     SearchAndViews(query, { query = it }) { modifier ->
         SingleChoiceSegmentedButtonRow(modifier) {
             ContestsView.entries.forEachIndexed { i, v ->
@@ -65,8 +67,6 @@ fun ContestsTab(repo: Repository, refreshing: Boolean, onRefresh: () -> Unit, on
             }
         }
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FavoritesChip(onlyFav) { onlyFav = !onlyFav }
     }
 
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
