@@ -171,7 +171,7 @@ fun ElementScreen(
     // A member that's a type itself (Tower in Picture) counts everything under it.
     val members = Elements.members(key).mapNotNull { all?.get(it.key) }.sortedByDescending { it.tricks.size + it.videos.size }
     val overview = page == ElementPage.Default && members.isNotEmpty()
-    val hidden = settings?.hiddenElements.orEmpty()
+    val hidden = settings?.appliedHidden.orEmpty()
     val isHidden = key in Elements.expand(hidden)
     val lower = name.lowercase()
     val tour = LocalTutorial.current

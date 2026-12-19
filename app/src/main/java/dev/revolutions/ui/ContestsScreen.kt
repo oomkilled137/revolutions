@@ -67,6 +67,7 @@ fun ContestsTab(repo: Repository, refreshing: Boolean, onRefresh: () -> Unit, on
             }
         }
     }
+    Spacer(Modifier.height(8.dp))
     }
 
     HomeRefreshBox(refreshing, onRefresh) {

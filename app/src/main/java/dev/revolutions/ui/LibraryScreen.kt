@@ -25,6 +25,8 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.res.painterResource
+import dev.revolutions.R
 import kotlin.math.roundToInt
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,7 +75,7 @@ private val barTabs = HomeTab.entries.filterNot { it.inMenu }
  * opens a page with just that channel's videos), Favorites and History. Settings is a gear by
  * the title.
  *
- * Portrait: a top bar with the tab's name and the gear, and a bottom bar of tabs. Landscape: no
+ * Portrait: a top bar with the app's icon and name and the gear, and a bottom bar of tabs. Landscape: no
  * top bar; the tabs spread down a rail, the gear at its foot. (Admin is in Settings.)
  *
  * Hide on scroll: the bars, and the tab's search and filters, sit over the list rather than
@@ -226,7 +228,16 @@ fun HomeScreen(
                     .offset { IntOffset(0, -((chrome.topPx + chrome.headerPx) * (1 - chrome.shown)).roundToInt()) }
                     .background(MaterialTheme.colorScheme.surface),
             ) {
-                if (!landscape) TopAppBar(title = { Text(tab.label) }, actions = { SettingsButton() })
+                if (!landscape) TopAppBar(
+                    // The app's name rather than the tab's: the highlighted tab already says which.
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(painterResource(R.drawable.ic_launcher_monochrome), null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text("Revolutions")
+                        }
+                    },
+                    actions = { SettingsButton() },
+                )
                 SyncStatusLine(status)
             }
         }
@@ -342,7 +353,7 @@ private fun TricksTab(
     val scope = rememberCoroutineScope()
     val index by repo.trickIndex.collectAsState()
     val elements by repo.elementIndex.collectAsState()
-    val hidden = LocalSettings.current?.hiddenElements.orEmpty()
+    val hidden = LocalSettings.current?.appliedHidden.orEmpty()
     val recent by repo.recent.collectAsState(initial = emptyList())
     val status by repo.status.collectAsState()
     val channels by repo.channels.collectAsState(initial = emptyList())
@@ -389,12 +400,12 @@ private fun TricksTab(
             }
         }
     }
-    Row(
+    if (HIDE_ELEMENTS_ENABLED) Row(
         Modifier.fillMaxWidth().padding(horizontal = Dimens.screen),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         HideElementsChip(Modifier.tutorialTarget(TutorialStep.HideElements))
-    }
+    } else Spacer(Modifier.height(8.dp))
     }
 
     // Only on the plain view, so it doesn't get in the way of a search.
