@@ -82,7 +82,7 @@ enum class TutorialStep(
     RotationLock("Turn your phone and the video turns with it. This button locks the screen the way it is.", button = "Next"),
     MoreVideos("Pull this bar up for your saved loops, and other videos of the same trick from every channel.", button = "Next"),
     Leave("Tap back to return to the list."),
-    LongPress("Tap a video's heart to keep it in Favorites. Long-press it for its other options: change its trick, or move it out of Tricks."),
+    LongPress("Tap a video's heart to keep it in Favorites. Long-press it for its other options: change its trick, or move it out of Tutorials."),
     /** Only for people who finished the player tour: what's new, before the element steps. */
     ElementsIntro(
         "New: tutorials are labelled with the mounts and elements they teach, like a slack or a GT, grouped into types. Here's how to find them.",
@@ -105,10 +105,16 @@ enum class TutorialStep(
         button = "Next",
     ),
     Settings(
-        "Settings is here: the default speed, how many frames the frame buttons step, the theme, and Show tutorial to see this again.",
+        "Settings is in this menu, with Favorites and History: the default speed, how many frames the frame buttons step, the theme, and Show tutorial to see this again.",
         button = "Done",
     ),
 }
+
+/**
+ * The tour is switched off: users found it confusing. The code stays, so it can come back by
+ * setting this to true (Settings then offers Show tutorial again).
+ */
+const val TOUR_ENABLED = false
 
 class Tutorial(private val prefs: SharedPreferences) {
     var step by mutableStateOf<TutorialStep?>(null)
@@ -168,6 +174,7 @@ class Tutorial(private val prefs: SharedPreferences) {
 
     /** Starts the tour the first time, or when a replay was asked for. Called by the library. */
     fun startIfNew(hasChannels: Boolean) {
+        if (!TOUR_ENABLED) return
         if ((!seen || replayRequested) && step == null) {
             replayRequested = false
             start(hasChannels)

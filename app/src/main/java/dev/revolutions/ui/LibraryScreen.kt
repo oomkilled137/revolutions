@@ -1,6 +1,10 @@
 package dev.revolutions.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
@@ -25,6 +29,11 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -42,24 +51,29 @@ import dev.revolutions.data.VideoWithChannel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-private enum class HomeTab(val label: String, val icon: ImageVector) {
-    Tricks("Tricks", Icons.Default.School),
+private enum class HomeTab(val label: String, val icon: ImageVector, val inMenu: Boolean = false) {
+    Tricks("Tutorials", Icons.Default.School),
     Contests("Contests", Icons.Default.EmojiEvents),
     Channels("Channels", Icons.Default.Subscriptions),
-    Favorites("Favorites", Icons.Default.Favorite),
-    History("History", Icons.Default.History),
-    Settings("Settings", Icons.Default.Settings),
+    // Not tabs of their own: icons in the ⋮ menu by the title (in the rail, landscape).
+    Favorites("Favorites", Icons.Default.Favorite, inMenu = true),
+    History("History", Icons.Default.History, inMenu = true),
+    Settings("Settings", Icons.Default.Settings, inMenu = true),
 }
 
+private val barTabs = HomeTab.entries.filterNot { it.inMenu }
+private val menuTabs = HomeTab.entries.filter { it.inMenu }
+
 /**
- * The app's main screen, its tabs the same as the web app's: Tricks (tutorials from every
- * channel), Contests (contest freestyles by contest, division and player), Channels (a grid of
- * the library's channels; each opens a page with just that channel's videos), Favorites,
- * History and Settings.
+ * The app's main screen. Its tabs are Tutorials (from every channel), Contests (contest
+ * freestyles by contest, division and player) and Channels (a grid of the library's channels;
+ * each opens a page with just that channel's videos). Favorites, History and Settings are icons
+ * in a small ⋮ menu by the title.
  *
- * Portrait: a top bar with the tab's name and a bottom bar of tabs, both sliding away while a
- * list scrolls down and back as soon as it scrolls up. Landscape: no top bar, and the tabs (with
- * Admin, for an admin) in a rail down the side, so the list gets the height.
+ * Portrait: a top bar with the tab's name and the ⋮ menu, and a bottom bar of tabs. Both slide
+ * away while a list scrolls down, along with the tab's search and filters, and come back as soon
+ * as it scrolls up. Landscape: no top bar; the tabs and the ⋮ menu are in a rail down the side,
+ * so the list gets the height. (Admin is in Settings.)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,6 +91,10 @@ fun HomeScreen(
     account: AccountSection?,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Tricks) }
+    // Back from a menu page goes to the tab it was opened from.
+    var lastBarTab by rememberSaveable { mutableStateOf(HomeTab.Tricks) }
+    fun select(t: HomeTab) { if (!t.inMenu) lastBarTab = t; tab = t }
+    BackHandler(enabled = tab.inMenu) { tab = lastBarTab }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     val status by repo.status.collectAsState()
@@ -102,7 +120,7 @@ fun HomeScreen(
     LaunchedEffect(channels) { channels?.let { tutorial?.startIfNew(hasChannels = it.isNotEmpty()) } }
     LaunchedEffect(tab) { if (tab == HomeTab.Channels) tutorial?.complete(TutorialStep.ChannelsTab) }
     // The tutorial's library steps are on the Tricks tab (e.g. when replayed from Settings).
-    LaunchedEffect(tutorial?.step) { if (tutorial?.step == TutorialStep.OpenVideo) tab = HomeTab.Tricks }
+    LaunchedEffect(tutorial?.step) { if (tutorial?.step == TutorialStep.OpenVideo) select(HomeTab.Tricks) }
 
     // First launch: nothing is imported until channels are chosen, so go straight there once.
     var offeredSources by rememberSaveable { mutableStateOf(false) }
@@ -128,24 +146,26 @@ fun HomeScreen(
 
     fun tabModifier(t: HomeTab) = when (t) {
         HomeTab.Channels -> Modifier.tutorialTarget(TutorialStep.ChannelsTab)
-        HomeTab.Settings -> Modifier.tutorialTarget(TutorialStep.Settings)
         else -> Modifier
     }
 
     Scaffold(
         topBar = {
             if (!landscape) AnimatedVisibility(showBars, enter = expandVertically(), exit = shrinkVertically()) {
-                TopAppBar(title = { Text(tab.label) })
+                TopAppBar(
+                    title = { Text(tab.label) },
+                    actions = { MenuTabs(tab, ::select, rail = false, Modifier.tutorialTarget(TutorialStep.Settings)) },
+                )
             }
         },
         bottomBar = {
             if (!landscape) AnimatedVisibility(showBars, enter = expandVertically(expandFrom = Alignment.Top), exit = shrinkVertically(shrinkTowards = Alignment.Top)) {
                 NavigationBar {
-                    HomeTab.entries.forEach { t ->
+                    barTabs.forEach { t ->
                         NavigationBarItem(
                             modifier = tabModifier(t),
                             selected = tab == t,
-                            onClick = { tab = t },
+                            onClick = { select(t) },
                             icon = { Icon(t.icon, null) },
                             label = { Text(t.label, maxLines = 1, softWrap = false) },
                         )
@@ -160,25 +180,17 @@ fun HomeScreen(
     ) { pad ->
       Row(Modifier.padding(pad).fillMaxSize()) {
         if (landscape) NavigationRail(windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)) {
-            // Seven items are taller than a phone held sideways: the rail scrolls.
             Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                HomeTab.entries.forEach { t ->
+                barTabs.forEach { t ->
                     NavigationRailItem(
                         modifier = tabModifier(t),
                         selected = tab == t,
-                        onClick = { tab = t },
+                        onClick = { select(t) },
                         icon = { Icon(t.icon, null) },
                         label = { Text(t.label) },
                     )
                 }
-                account?.onAdmin?.let { admin ->
-                    NavigationRailItem(
-                        selected = false,
-                        onClick = admin,
-                        icon = { Icon(Icons.Default.AdminPanelSettings, null) },
-                        label = { Text("Admin") },
-                    )
-                }
+                MenuTabs(tab, ::select, rail = true, Modifier.tutorialTarget(TutorialStep.Settings))
             }
         }
         Column(
@@ -186,6 +198,8 @@ fun HomeScreen(
                 .then(if (landscape) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End)) else Modifier)
                 .nestedScroll(hideOnScroll),
         ) {
+          // The tab's search and filters hide with the bars (HideOnScroll).
+          CompositionLocalProvider(LocalHeaderShown provides showBars) {
             SyncStatusLine(status)
             val list = channels
             when {
@@ -195,7 +209,7 @@ fun HomeScreen(
                     settings,
                     // The tour runs on the Tricks tab.
                     onShowTutorial = {
-                        tab = HomeTab.Tricks
+                        select(HomeTab.Tricks)
                         tutorial?.requestReplay()
                         tutorial?.startIfNew(hasChannels = channels?.isNotEmpty() == true)
                     },
@@ -209,8 +223,64 @@ fun HomeScreen(
                 tab == HomeTab.Contests -> ContestsTab(repo, refreshing, ::refresh, onOpenContest, onSources)
                 else -> ChannelsTab(repo, list, refreshing, ::refresh, onOpenChannel, onSources)
             }
+          }
         }
       }
+    }
+}
+
+/**
+ * Favorites, History and Settings: a ⋮ button (a rail item in landscape) that fades in a small
+ * column of their icons, below it or, from the rail, beside it.
+ */
+@Composable
+private fun MenuTabs(tab: HomeTab, onPick: (HomeTab) -> Unit, rail: Boolean, modifier: Modifier = Modifier) {
+    val open = remember { MutableTransitionState(false) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    Box(modifier.onSizeChanged { size = it }) {
+        val toggle = { open.targetState = !open.targetState }
+        if (rail) NavigationRailItem(
+            selected = tab.inMenu,
+            onClick = toggle,
+            icon = { Icon(if (tab.inMenu) tab.icon else Icons.Default.MoreVert, "More") },
+            label = { Text(if (tab.inMenu) tab.label else "More") },
+        ) else IconButton(onClick = toggle) { Icon(Icons.Default.MoreVert, "More") }
+        if (open.currentState || open.targetState) {
+            Popup(
+                alignment = if (rail) Alignment.TopStart else Alignment.TopEnd,
+                offset = if (rail) IntOffset(size.width, 0) else IntOffset(0, size.height),
+                onDismissRequest = { open.targetState = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                AnimatedVisibility(open, enter = fadeIn(), exit = fadeOut()) {
+                    Surface(
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shadowElevation = 3.dp,
+                        modifier = Modifier.padding(4.dp),
+                    ) {
+                        Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            menuTabs.forEach { t ->
+                                val pick = { open.targetState = false; onPick(t) }
+                                if (tab == t) FilledTonalIconButton(onClick = pick) { Icon(t.icon, t.label) }
+                                else IconButton(onClick = pick) { Icon(t.icon, t.label) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Whether a home tab's search and filters show; they hide with the bars while a list scrolls down. */
+val LocalHeaderShown = staticCompositionLocalOf { true }
+
+/** A tab's search and filters: slide away with the bars on the home screen (always shown elsewhere). */
+@Composable
+fun HideOnScroll(content: @Composable ColumnScope.() -> Unit) {
+    AnimatedVisibility(LocalHeaderShown.current, enter = expandVertically(), exit = shrinkVertically()) {
+        Column(content = content)
     }
 }
 
@@ -242,7 +312,8 @@ private fun TricksTab(
     // The tour's Elements step moves on once the view is showing, however it got there.
     val tour = LocalTutorial.current
     LaunchedEffect(view, tour?.step) { if (view == TricksView.Elements) tour?.complete(TutorialStep.ElementsView) }
-    var onlyFav by rememberSaveable { mutableStateOf(false) }
+    // Favorites has its own page (the ⋮ menu), so the list has no Favorites filter.
+    val onlyFav = false
     var query by rememberSaveable { mutableStateOf("") }
     val videoList = rememberLazyListState()
     val trickList = rememberLazyListState()
@@ -250,7 +321,7 @@ private fun TricksTab(
     // from Settings can find the library on Elements, filtered, or scrolled down.
     LaunchedEffect(tour?.step) {
         val step = tour?.step
-        if (step == TutorialStep.OpenVideo) { view = TricksView.Videos; onlyFav = false; query = "" }
+        if (step == TutorialStep.OpenVideo) { view = TricksView.Videos; query = "" }
         if (step == TutorialStep.OpenVideo || step == TutorialStep.LongPress) videoList.scrollToItem(0)
     }
     var changingTrick by remember { mutableStateOf<VideoEntity?>(null) }
@@ -269,6 +340,7 @@ private fun TricksTab(
         ChangeTrickDialog(repo, VideoWithChannel(v, channelTitle), index, onDone = { changingTrick = null })
     }
 
+    HideOnScroll {
     SearchAndViews(query, { query = it }) { modifier ->
         SingleChoiceSegmentedButtonRow(modifier) {
             TricksView.entries.forEachIndexed { i, v ->
@@ -283,8 +355,8 @@ private fun TricksTab(
         Modifier.fillMaxWidth().padding(horizontal = Dimens.screen),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        FavoritesChip(onlyFav) { onlyFav = !onlyFav }
         HideElementsChip(Modifier.tutorialTarget(TutorialStep.HideElements))
+    }
     }
 
     // Only on the plain view, so it doesn't get in the way of a search.

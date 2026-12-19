@@ -180,13 +180,15 @@ fun SettingsTab(
             }
         }
 
-        SectionHeader("Help")
-        ListItem(
-            headlineContent = { Text("Show tutorial") },
-            supportingContent = { Text("Walk through the app again") },
-            leadingContent = { Icon(Icons.Default.School, null) },
-            modifier = Modifier.selectable(selected = false, onClick = onShowTutorial, role = Role.Button),
-        )
+        if (TOUR_ENABLED) {
+            SectionHeader("Help")
+            ListItem(
+                headlineContent = { Text("Show tutorial") },
+                supportingContent = { Text("Walk through the app again") },
+                leadingContent = { Icon(Icons.Default.School, null) },
+                modifier = Modifier.selectable(selected = false, onClick = onShowTutorial, role = Role.Button),
+            )
+        }
 
         SectionHeader("About")
         val uriHandler = LocalUriHandler.current
