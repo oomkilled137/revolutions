@@ -49,7 +49,7 @@ fun ContestsTab(repo: Repository, refreshing: Boolean, onRefresh: () -> Unit, on
     val index by repo.contestIndex.collectAsState()
     val status by repo.status.collectAsState()
     var view by rememberSaveable { mutableStateOf(ContestsView.Contests) }
-    // Favorites has its own page (the ⋮ menu), so the list has no Favorites filter.
+    // Favorites has its own tab, so the list has no Favorites filter.
     val onlyFav = false
     var query by rememberSaveable { mutableStateOf("") }
     val contestList = rememberLazyListState()
@@ -69,8 +69,8 @@ fun ContestsTab(repo: Repository, refreshing: Boolean, onRefresh: () -> Unit, on
     }
     }
 
-    PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
-        val idx = index ?: run { LoadingState("Loading contests…"); return@PullToRefreshBox }
+    HomeRefreshBox(refreshing, onRefresh) {
+        val idx = index ?: run { LoadingState("Loading contests…"); return@HomeRefreshBox }
         // Filtering thousands of players is quick, but not free on every recomposition.
         val contests = remember(idx, query, onlyFav, view) { if (view == ContestsView.Contests) idx.filterContests(query, onlyFav) else emptyList() }
         val divisions = remember(idx, query, onlyFav, view) { if (view == ContestsView.Divisions) idx.filterDivisions(query, onlyFav) else emptyList() }
@@ -91,19 +91,19 @@ fun ContestsTab(repo: Repository, refreshing: Boolean, onRefresh: () -> Unit, on
                 onlyFav -> EmptyState("No favorites yet. Tap a video's heart to add one.")
                 else -> EmptyState("No ${what}s yet.")
             }
-            return@PullToRefreshBox
+            return@HomeRefreshBox
         }
         when (view) {
-            ContestsView.Contests -> LazyColumn(Modifier.fillMaxSize(), state = contestList) {
+            ContestsView.Contests -> LazyColumn(Modifier.fillMaxSize(), state = contestList, contentPadding = chromePadding()) {
                 // Year headers on the plain list; a search lists best matches first instead.
                 if (query.isBlank()) sections(contests, { it.yearLabel }, { it.key }) { c -> ContestRow(c) { onOpen(ContestRoute.Contest(c.key)) } }
                 else items(contests, key = { it.key }) { c -> ContestRow(c) { onOpen(ContestRoute.Contest(c.key)) } }
             }
-            ContestsView.Divisions -> LazyColumn(Modifier.fillMaxSize(), state = divisionList) {
+            ContestsView.Divisions -> LazyColumn(Modifier.fillMaxSize(), state = divisionList, contentPadding = chromePadding()) {
                 if (query.isBlank()) sections(divisions, { it.group }, { it.key }) { d -> DivisionRow(d) { onOpen(ContestRoute.Division(d.key)) } }
                 else items(divisions, key = { it.key }) { d -> DivisionRow(d) { onOpen(ContestRoute.Division(d.key)) } }
             }
-            ContestsView.Players -> LazyColumn(Modifier.fillMaxSize(), state = playerList) {
+            ContestsView.Players -> LazyColumn(Modifier.fillMaxSize(), state = playerList, contentPadding = chromePadding()) {
                 sections(players, { it.letter }, { it.key }) { p -> PlayerRow(p) { onOpen(ContestRoute.Player(p.key)) } }
             }
         }

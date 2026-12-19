@@ -47,7 +47,7 @@ fun HistoryTab(repo: Repository, onOpen: (String) -> Unit) {
             list.isEmpty() -> EmptyState("Videos you watch will appear here, most recent first.")
             else -> {
                 val days = remember(list) { list.groupBy { day(it.video.lastPlayedAt!!) } }
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = chromePadding()) {
                     item(key = "clear") {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.End) {
                             TextButton(onClick = { confirmClear = true }) {
@@ -74,7 +74,7 @@ fun HistoryTab(repo: Repository, onOpen: (String) -> Unit) {
                 }
             }
         }
-        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = chromePadding().calculateBottomPadding()))
     }
 
     if (confirmClear) {
