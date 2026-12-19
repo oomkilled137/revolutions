@@ -353,7 +353,7 @@ private fun TricksTab(
     val scope = rememberCoroutineScope()
     val index by repo.trickIndex.collectAsState()
     val elements by repo.elementIndex.collectAsState()
-    val hidden = LocalSettings.current?.hiddenElements.orEmpty()
+    val hidden = LocalSettings.current?.appliedHidden.orEmpty()
     val recent by repo.recent.collectAsState(initial = emptyList())
     val status by repo.status.collectAsState()
     val channels by repo.channels.collectAsState(initial = emptyList())
@@ -400,12 +400,12 @@ private fun TricksTab(
             }
         }
     }
-    Row(
+    if (HIDE_ELEMENTS_ENABLED) Row(
         Modifier.fillMaxWidth().padding(horizontal = Dimens.screen),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         HideElementsChip(Modifier.tutorialTarget(TutorialStep.HideElements))
-    }
+    } else Spacer(Modifier.height(8.dp))
     }
 
     // Only on the plain view, so it doesn't get in the way of a search.

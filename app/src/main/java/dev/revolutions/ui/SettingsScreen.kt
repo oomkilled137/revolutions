@@ -40,6 +40,9 @@ class Settings(private val prefs: SharedPreferences) {
     var hiddenElements by mutableStateOf(prefs.getStringSet(KEY_HIDDEN_ELEMENTS, null).orEmpty().toSet())
         private set
 
+    /** What the lists leave out: [hiddenElements], or nothing while the filter is off. */
+    val appliedHidden: Set<String> get() = if (HIDE_ELEMENTS_ENABLED) hiddenElements else emptySet()
+
     /** Client build: told about each change the user makes, to sync it ([SYNCED] keys). */
     var onChange: ((key: String, value: String?) -> Unit)? = null
     var onHiddenChange: ((element: String, hidden: Boolean) -> Unit)? = null
@@ -97,6 +100,13 @@ class Settings(private val prefs: SharedPreferences) {
 }
 
 val LocalSettings = staticCompositionLocalOf<Settings?> { null }
+
+/**
+ * The Hide elements filter is switched off: users didn't find it useful. Its chip is gone
+ * and the lists ignore the hidden set, which is still kept and synced, so setting this to
+ * true brings both back as they were.
+ */
+const val HIDE_ELEMENTS_ENABLED = false
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
