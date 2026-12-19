@@ -333,8 +333,6 @@ private fun ServerContestsTab(repo: Repository, api: ServerApi, refreshing: Bool
         if (query.isNotBlank()) delay(SEARCH_DELAY_MS)
         searched = query.trim()
     }
-    val listState = rememberLazyListState()
-
     HideOnScroll {
     SearchAndViews(query, { query = it }) { modifier ->
         SingleChoiceSegmentedButtonRow(modifier) {
@@ -353,12 +351,14 @@ private fun ServerContestsTab(repo: Repository, api: ServerApi, refreshing: Bool
     // content runs again as soon as [view] changes, before this function composes the new
     // list, and casting the old view's rows to the new view's type crashed the app.
     val shownView = view
-    val list: PagedList<*> = when (shownView) {
-        ContestsView.Contests -> rememberPaged(view, searched) { o, l -> api.contests(q, o, l) }
-        ContestsView.Divisions -> rememberPaged(view, searched) { o, l -> api.divisions(q, o, l) }
-        ContestsView.Players -> rememberPaged(view, searched) { o, l -> api.players(q, o, l) }
+    // Each view and search is kept for the session, with where it was scrolled to.
+    val entry: BrowseCache.Entry<*> = when (shownView) {
+        ContestsView.Contests -> rememberCachedPaged("contests|$searched") { o, l -> api.contests(q, o, l) }
+        ContestsView.Divisions -> rememberCachedPaged("divisions|$searched") { o, l -> api.divisions(q, o, l) }
+        ContestsView.Players -> rememberCachedPaged("players|$searched") { o, l -> api.players(q, o, l) }
     }
-    LaunchedEffect(list) { listState.scrollToItem(0) }
+    val list: PagedList<*> = entry.list
+    val listState = entry.state
     LoadMoreNearEnd(listState, list)
 
     HomeRefreshBox(refreshing, { onRefresh(); list.reset() }) {

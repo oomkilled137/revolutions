@@ -109,8 +109,11 @@ private fun rememberTutorialRows(repo: Repository, rows: List<BrowseTutorial>): 
 @Composable
 private fun RefreshOnEdits(repo: Repository, list: PagedList<*>) {
     val edits by repo.tutorialEdits.collectAsState()
-    val seen = remember(list) { mutableIntStateOf(edits) }
-    LaunchedEffect(edits, list) { if (edits != seen.intValue) { seen.intValue = edits; list.refresh() } }
+    // Kept on the list, so one shown again from the session's cache catches up on edits made meanwhile.
+    LaunchedEffect(edits, list) {
+        if (list.editsSeen == -1) list.editsSeen = edits
+        else if (edits != list.editsSeen) { list.editsSeen = edits; list.refresh() }
+    }
 }
 
 @Composable
@@ -160,12 +163,9 @@ internal fun ServerTricksTab(
         if (query.isNotBlank()) delay(SEARCH_DELAY_MS)
         searched = query.trim()
     }
-    val listState = rememberLazyListState()
     // The tour's video steps point at the first video, so it has to be there.
     LaunchedEffect(tour?.step) {
-        val step = tour?.step
-        if (step == TutorialStep.OpenVideo) { view = TricksView.Videos; query = "" }
-        if (step == TutorialStep.OpenVideo || step == TutorialStep.LongPress) listState.scrollToItem(0)
+        if (tour?.step == TutorialStep.OpenVideo) { view = TricksView.Videos; query = "" }
     }
     var changingTrick by remember { mutableStateOf<TutorialRow?>(null) }
     changingTrick?.let { r ->
@@ -192,12 +192,16 @@ internal fun ServerTricksTab(
     val shownView = view
     when (shownView) {
         TricksView.Videos -> {
-            val tutorials = rememberPaged(searched) { o, l -> api.tutorials(q, o, l) }
+            val entry = rememberCachedPaged("tutorials|$searched") { o, l -> api.tutorials(q, o, l) }
+            val tutorials = entry.list
+            val listState = entry.state
             // A search also looks outside Tutorials, after the tutorials that match.
-            val others = rememberPaged("others", searched) { o, l -> if (q == null) BrowsePage() else api.otherVideos(q, o, l) }
+            val others = rememberCachedPaged("others|$searched") { o, l -> if (q == null) BrowsePage() else api.otherVideos(q, o, l) }.list
             RefreshOnEdits(repo, tutorials)
             RefreshOnEdits(repo, others)
-            LaunchedEffect(tutorials) { listState.scrollToItem(0) }
+            LaunchedEffect(tour?.step, listState) {
+                if (tour?.step == TutorialStep.OpenVideo || tour?.step == TutorialStep.LongPress) listState.scrollToItem(0)
+            }
             LoadMoreNearEnd(listState, if (tutorials.hasMore) tutorials else others)
             // One just taken out of Tutorials leaves at once.
             val rows = rememberTutorialRows(repo, tutorials.items).filter { it.video.inTricks }
@@ -256,15 +260,17 @@ internal fun ServerTricksTab(
             }
         }
         TricksView.ByTrick -> {
-            var unmatched by remember { mutableStateOf(0 to (null as String?)) }
-            val tricks = rememberPaged(searched) { o, l ->
+            val unmatchedState = remember(searched) { BrowseCache.keep("tricks-unmatched|$searched") { mutableStateOf(0 to (null as String?)) } }
+            val unmatched = unmatchedState.value
+            val entry = rememberCachedPaged("tricks|$searched") { o, l ->
                 api.tricks(q, null, o, l).let { page ->
-                    if (o == 0) unmatched = page.unmatchedCount to page.unmatchedThumbnailUrl
+                    if (o == 0) unmatchedState.value = page.unmatchedCount to page.unmatchedThumbnailUrl
                     BrowsePage(page.items, page.more)
                 }
             }
+            val tricks = entry.list
+            val listState = entry.state
             RefreshOnEdits(repo, tricks)
-            LaunchedEffect(tricks) { listState.scrollToItem(0) }
             LoadMoreNearEnd(listState, tricks)
             HomeRefreshBox(refreshing, { onRefresh(); tricks.reset() }) {
                 if (tricks.items.isEmpty()) {
@@ -292,7 +298,7 @@ internal fun ServerTricksTab(
         }
         TricksView.Elements -> {
             val edits by repo.tutorialEdits.collectAsState()
-            val loaded = rememberLoaded(edits) { api.elements(false) }
+            val loaded = rememberCachedLoaded("elements|$edits") { api.elements(false) }
             val search = Search(searched)
             val rows = loaded.value?.mapNotNull { s -> Elements.get(s.key)?.let { it to s } }?.filter { (e, _) ->
                 // Types and untyped elements; a search for "beefhook" finds Hook.
@@ -570,10 +576,10 @@ internal fun ServerChannelScreen(repo: Repository, api: ServerApi, channelId: St
     var changing by remember { mutableStateOf<TutorialRow?>(null) }
     val q = searched.ifEmpty { null }
     // The server pages the channel newest first, each tutorial with its trick as the user has it.
-    val videos = rememberPaged(searched, onlyFav, onlyTutorials) { o, l -> api.channel(channelId, q, onlyTutorials, onlyFav, o, l) }
+    val entry = rememberCachedPaged("channel|$channelId|$searched|$onlyFav|$onlyTutorials") { o, l -> api.channel(channelId, q, onlyTutorials, onlyFav, o, l) }
+    val videos = entry.list
+    val list = entry.state
     RefreshOnEdits(repo, videos)
-    val list = rememberLazyListState()
-    LaunchedEffect(videos) { list.scrollToItem(0) }
     LoadMoreNearEnd(list, videos)
     // A heart or a Tutorials change made here shows at once.
     val rows = rememberTutorialRows(repo, videos.items).filter { (!onlyTutorials || it.video.inTricks) && (!onlyFav || it.video.favorite) }

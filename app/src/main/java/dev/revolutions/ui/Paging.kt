@@ -14,7 +14,9 @@ import androidx.compose.runtime.snapshotFlow
 import dev.revolutions.data.BrowsePage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -52,6 +54,8 @@ class PagedList<T>(private val scope: CoroutineScope, private val fetch: suspend
     /** Nothing has come back yet. */
     var first by mutableStateOf(true); private set
     var error by mutableStateOf<LoadError?>(null); private set
+    /** The tutorial edits it last showed (see RefreshOnEdits); -1 until it's shown once. */
+    var editsSeen = -1
     private var job: Job? = null
     /** Bumped by [reset], so a page asked for before it doesn't land in the new list. */
     private var generation = 0
@@ -132,6 +136,66 @@ fun <T> rememberPaged(vararg keys: Any?, fetch: suspend (offset: Int, limit: Int
     return remember(*keys) { PagedList(scope, fetch).also { it.more() } }
 }
 
+/**
+ * Lists read this session, by what they show (the view and the search), each with its scroll
+ * position, so switching views or tabs and coming back shows a list at once instead of reading
+ * it again. Pull to refresh, an edit (RefreshOnEdits) or a change of channels reads them again.
+ */
+object BrowseCache {
+    private const val MAX_LISTS = 40
+    /** Lists outlive the screen that made them, so they load in a scope of their own. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    class Entry<T>(val list: PagedList<T>, val state: LazyListState)
+
+    private val entries = object : LinkedHashMap<String, Any>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Any>?) = size > MAX_LISTS
+    }
+    private var library: Set<String>? = null
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T> paged(key: String, fetch: suspend (offset: Int, limit: Int) -> BrowsePage<T>): Entry<T> {
+        val e = entries.getOrPut("paged|$key") { Entry(PagedList(scope, fetch).also { it.more() }, LazyListState()) } as Entry<T>
+        // One that failed with nothing to show tries again on the way back.
+        if (e.list.items.isEmpty() && e.list.error != null) e.list.reset()
+        return e
+    }
+
+    /** A value kept with the lists (a Loaded, a count shown beside a list), by [key]. */
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> keep(key: String, make: () -> T): T = entries.getOrPut("keep|$key", make) as T
+
+    /** The user's channels: a change (or signing out) starts every list again. */
+    fun libraryIs(channelIds: Set<String>) {
+        if (library != null && library != channelIds) entries.clear()
+        library = channelIds
+    }
+}
+
+/** The session's list for [key] (see [BrowseCache]); [fetch] reads it the first time. */
+@Composable
+fun <T> rememberCachedPaged(key: String, fetch: suspend (offset: Int, limit: Int) -> BrowsePage<T>): BrowseCache.Entry<T> =
+    remember(key) { BrowseCache.paged(key, fetch) }
+
+/** Like [rememberLoaded], but kept for the session under [key]: read once, then shown at once. */
+@Composable
+fun <T> rememberCachedLoaded(key: String, fetch: suspend () -> T): Loaded<T> {
+    val loaded = remember(key) { BrowseCache.keep(key) { Loaded<T>() } }
+    LaunchedEffect(loaded, loaded.attempt) {
+        if (loaded.value != null && loaded.attempt == loaded.loadedAttempt) return@LaunchedEffect
+        loaded.error = null
+        try {
+            loaded.value = fetch()
+            loaded.loadedAttempt = loaded.attempt
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            loaded.error = loadErrorOf(e)
+        }
+    }
+    return loaded
+}
+
 /** Asks [list] for its next page whenever [state] scrolls near the end of what's loaded. */
 @Composable
 fun LoadMoreNearEnd(state: LazyListState, list: PagedList<*>) {
@@ -150,6 +214,8 @@ class Loaded<T> {
     var value by mutableStateOf<T?>(null)
     var error by mutableStateOf<LoadError?>(null)
     var attempt by mutableIntStateOf(0)
+    /** The attempt [value] came from (for [rememberCachedLoaded]). */
+    var loadedAttempt = -1
     fun retry() { attempt++ }
 }
 

@@ -107,6 +107,9 @@ fun HomeScreen(
     val status by repo.status.collectAsState()
     var refreshing by remember { mutableStateOf(false) }
     val channels by repo.channelSummaries.collectAsState(initial = null)
+    // Lists kept for the session start again when the channels change (or on signing out).
+    val channelIds = channels?.map { it.channel.id }?.toSet()
+    LaunchedEffect(channelIds) { channelIds?.let(BrowseCache::libraryIs) }
 
     fun refresh() {
         scope.launch {
