@@ -25,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,11 +56,11 @@ internal fun ChannelsTab(
             scope.launch { repo.deleteChannel(s.channel.id) }
         }
     }
-    PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+    HomeRefreshBox(refreshing, onRefresh) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(150.dp),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(Dimens.screen),
+            contentPadding = chromePadding(Dimens.screen),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -166,7 +167,7 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
     val channel = channels?.firstOrNull { it.id == channelId }
     // The channel was removed (from Sources): nothing left to show.
     LaunchedEffect(channels) { if (channels != null && channel == null) onBack() }
-    val index by repo.trickIndex.collectAsState(initial = null)
+    val index by repo.trickIndex.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     // A new search starts at the top, so the best match isn't left above the first visible row.
     val list = rememberLazyListState()
@@ -175,17 +176,20 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
     var onlyTutorials by rememberSaveable { mutableStateOf(false) }
     var changing by remember { mutableStateOf<VideoEntity?>(null) }
     val videos by remember(query, onlyFav) { repo.videos(channelId, query, onlyFav) }.collectAsState(initial = null)
-    val elements by repo.elementIndex.collectAsState(initial = null)
-    val hidden = LocalSettings.current?.hiddenElements.orEmpty()
+    val elements by repo.elementIndex.collectAsState()
+    val hidden = LocalSettings.current?.appliedHidden.orEmpty()
     val shown = videos?.let { list -> if (onlyTutorials) list.filter { it.inTricks } else list }
         ?.filterNot { elements?.hides(it.id, hidden) == true }
     val title = channel?.title.orEmpty()
 
     changing?.let { v -> ChangeTrickDialog(repo, VideoWithChannel(v, title), index, onDone = { changing = null }) }
 
-    Scaffold(
+    // The top bar slides away as the list scrolls down and comes back on any scroll up.
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    Scaffold(modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection), 
         topBar = {
             TopAppBar(
+            scrollBehavior = scrollBehavior,
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (channel != null) {
@@ -207,7 +211,7 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
             ) {
                 FavoritesChip(onlyFav) { onlyFav = !onlyFav }
                 FilterChip(onlyTutorials, { onlyTutorials = !onlyTutorials }, label = { Text("Tutorials only") })
-                HideElementsChip()
+                if (HIDE_ELEMENTS_ENABLED) HideElementsChip()
             }
             Spacer(Modifier.height(8.dp))
             if (shown != null && shown.isEmpty()) {

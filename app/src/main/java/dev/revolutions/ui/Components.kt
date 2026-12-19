@@ -13,8 +13,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 
 /**
@@ -156,6 +157,21 @@ fun SearchField(
     )
 }
 
+/**
+ * A video's own favorite button: a heart, filled when it's a favorite. The same on every list row
+ * and in the player, as on the web.
+ */
+@Composable
+fun FavoriteButton(favorite: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color? = null) {
+    IconButton(onClick = onClick, modifier = modifier) {
+        Icon(
+            if (favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+            if (favorite) "Remove from favorites" else "Add to favorites",
+            tint = tint ?: if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 /** The favorites filter, the same wherever a list can be narrowed to favorites. */
 @Composable
 fun FavoritesChip(selected: Boolean, onClick: () -> Unit) {
@@ -164,7 +180,7 @@ fun FavoritesChip(selected: Boolean, onClick: () -> Unit) {
         onClick = onClick,
         label = { Text("Favorites") },
         leadingIcon = {
-            Icon(if (selected) Icons.Default.Star else Icons.Outlined.StarBorder, null, Modifier.size(FilterChipDefaults.IconSize))
+            Icon(if (selected) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder, null, Modifier.size(FilterChipDefaults.IconSize))
         },
     )
 }
@@ -180,10 +196,31 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * A spinner (and a line of text) while a list is still being built, so a screen isn't blank.
+ * Scrollable like [EmptyState], so pull-to-refresh still works around it.
+ */
+@Composable
+fun LoadingState(text: String? = null) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(chromePadding())) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            CircularProgressIndicator()
+            if (text != null) {
+                Spacer(Modifier.height(16.dp))
+                Text(text, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
 /** A centred message for an empty list. Scrollable so pull-to-refresh still works around it. */
 @Composable
 fun EmptyState(text: String, action: (@Composable () -> Unit)? = null) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(chromePadding())) {
         Column(
             Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(32.dp),
             verticalArrangement = Arrangement.Center,
@@ -195,5 +232,40 @@ fun EmptyState(text: String, action: (@Composable () -> Unit)? = null) {
                 action()
             }
         }
+    }
+}
+
+/**
+ * Landscape on a phone or handheld: little height, so the home screen trades its bottom bar for
+ * a side rail and puts the search box and view buttons on one row.
+ */
+@Composable
+fun isLandscape(): Boolean =
+    androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+/**
+ * The search box and a tab's view buttons ([views], given the width to fill): stacked under a
+ * "Filter By:" label in portrait, side by side in landscape.
+ */
+@Composable
+fun SearchAndViews(query: String, onQuery: (String) -> Unit, views: @Composable (Modifier) -> Unit) {
+    if (isLandscape()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Dimens.screen, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SearchField(query, onQuery, "Search", Modifier.weight(1f))
+            views(Modifier.weight(1f))
+        }
+    } else {
+        SearchField(query, onQuery, "Search", Modifier.padding(horizontal = Dimens.screen, vertical = 8.dp))
+        Text(
+            "Filter By:",
+            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.sp),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = Dimens.screen + 4.dp, bottom = 4.dp),
+        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen)) { views(Modifier.weight(1f)) }
     }
 }

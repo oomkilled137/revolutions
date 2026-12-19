@@ -16,9 +16,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -96,12 +99,22 @@ class Repository(
     }
     suspend fun segment(id: Long) = dao.segment(id)
 
-    /** Every video in Tricks, grouped by the trick it teaches. Rebuilt off the main thread. */
-    val trickIndex: Flow<TrickIndex> =
-        combine(dao.tricksWithChannel(), dao.trickAliases()) { v, a -> TrickIndex.build(v, a) }.flowOn(Dispatchers.Default)
+    /**
+     * The indexes below are built from every video, which takes a moment on a big library. Each
+     * is built once and shared by every screen (kept for [INDEX_KEEP_MS] after the last one
+     * leaves), instead of each screen running the query and the build again; null until the
+     * first build is done. While a sync writes, rebuilds that would be stale at once are skipped
+     * (conflate).
+     */
+    private fun <T> Flow<T>.shared(): StateFlow<T?> =
+        conflate().flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.WhileSubscribed(INDEX_KEEP_MS), null)
 
-    /** Contest freestyles (#68), read from every video's title and grouped. Rebuilt off the main thread. */
-    val contestIndex: Flow<ContestIndex> = dao.allWithChannel().map { ContestIndex.build(it) }.flowOn(Dispatchers.Default)
+    /** Every video in Tricks, grouped by the trick it teaches. */
+    val trickIndex: StateFlow<TrickIndex?> =
+        combine(dao.tricksWithChannel().conflate(), dao.trickAliases()) { v, a -> TrickIndex.build(v, a) }.shared()
+
+    /** Contest freestyles (#68), read from every video's title and grouped. */
+    val contestIndex: StateFlow<ContestIndex?> = dao.allWithChannel().conflate().map { ContestIndex.build(it) }.shared()
 
     /** Puts one video under [name]; null = back to automatic, "" = not one trick. */
     suspend fun setVideoTrick(id: String, name: String?) { dao.setUserTrick(id, name?.trim()); changed(id) }
@@ -183,6 +196,7 @@ class Repository(
      * player; [rememberPosition] stamps it on leaving. Stored on the device only.
      */
     val history = dao.history()
+    val favorites = dao.favorites()
 
     /** Takes one video out of the history; returns a function that puts it back. */
     suspend fun removeFromHistory(id: String): suspend () -> Unit {
@@ -521,8 +535,8 @@ class Repository(
     }
 
     /** Every element mention, by video; for labels, element pages and the hide filter. */
-    val elementIndex: Flow<ElementIndex> =
-        dao.videoElements().map { rows -> ElementIndex(rows.groupBy { it.videoId }) }.flowOn(Dispatchers.Default)
+    val elementIndex: StateFlow<ElementIndex?> =
+        dao.videoElements().conflate().map { rows -> ElementIndex(rows.groupBy { it.videoId }) }.shared()
 
     fun elementsOf(videoId: String) = dao.elementsOf(videoId)
 
@@ -543,6 +557,8 @@ class Repository(
         const val TAG = "Repository"
         const val PREF_CLASSIFIER_VERSION = "classifier_version"
         const val RECENT_LIMIT = 10
+        /** How long a built index stays shared after the last screen using it goes away. */
+        const val INDEX_KEEP_MS = 5 * 60_000L
         /** Short videos (most Shorts) always start from the top. */
         const val RESUME_MIN_VIDEO_SEC = 90f
         const val RESUME_MIN_SEC = 10f

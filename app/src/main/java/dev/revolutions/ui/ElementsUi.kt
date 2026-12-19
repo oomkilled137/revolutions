@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import dev.revolutions.core.Elements
 import dev.revolutions.data.ElementIndex
@@ -114,7 +115,7 @@ fun ElementList(summary: List<ElementSummary>, hidden: Set<String>, onOpen: (Str
     // The tour points at the first type (Triangle), to open it.
     val firstType = summary.firstOrNull { Elements.members(it.element.key).isNotEmpty() }?.element?.key
     val tour = LocalTutorial.current
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = chromePadding()) {
         item(key = "header") { header() }
         Elements.Kind.entries.forEach { kind ->
             val rows = summary.filter { it.element.kind == kind }
@@ -156,8 +157,8 @@ fun ElementScreen(
 ) {
     val element = Elements.get(key)
     val name = element?.name ?: key
-    val tricks by repo.trickIndex.collectAsState(initial = null)
-    val elements by repo.elementIndex.collectAsState(initial = null)
+    val tricks by repo.trickIndex.collectAsState()
+    val elements by repo.elementIndex.collectAsState()
     val settings = LocalSettings.current
     val all = remember(tricks, elements) {
         val t = tricks; val e = elements
@@ -170,13 +171,16 @@ fun ElementScreen(
     // A member that's a type itself (Tower in Picture) counts everything under it.
     val members = Elements.members(key).mapNotNull { all?.get(it.key) }.sortedByDescending { it.tricks.size + it.videos.size }
     val overview = page == ElementPage.Default && members.isNotEmpty()
-    val hidden = settings?.hiddenElements.orEmpty()
+    val hidden = settings?.appliedHidden.orEmpty()
     val isHidden = key in Elements.expand(hidden)
     val lower = name.lowercase()
     val tour = LocalTutorial.current
     LaunchedEffect(overview) { if (overview) tour?.complete(TutorialStep.OpenElementType) }
-    Scaffold(topBar = {
+    // The top bar slides away as the list scrolls down and comes back on any scroll up.
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    Scaffold(modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection), topBar = {
         TopAppBar(
+            scrollBehavior = scrollBehavior,
             title = {
                 Text(when (page) {
                     ElementPage.All -> "All $lower tricks"
@@ -191,6 +195,7 @@ fun ElementScreen(
             },
         )
     }) { pad ->
+        if (all == null) { Box(Modifier.padding(pad)) { LoadingState() }; return@Scaffold }
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             if (settings != null && isHidden) item(key = "hidden") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen), verticalAlignment = Alignment.CenterVertically) {

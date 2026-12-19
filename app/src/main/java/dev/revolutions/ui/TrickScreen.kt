@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,8 +68,8 @@ fun TrickIndex.filter(query: String, onlyFav: Boolean): List<TrickGroup> {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, onOpenElement: (String) -> Unit, onBack: () -> Unit) {
-    val index by repo.trickIndex.collectAsState(initial = null)
-    val elements by repo.elementIndex.collectAsState(initial = null)
+    val index by repo.trickIndex.collectAsState()
+    val elements by repo.elementIndex.collectAsState()
     val scope = rememberCoroutineScope()
     // A rename changes the key; follow the trick to its new one.
     var key by rememberSaveable { mutableStateOf(trickKey) }
@@ -78,8 +79,11 @@ fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, on
     var changing by remember { mutableStateOf<VideoWithChannel?>(null) }
     val snack = remember { SnackbarHostState() }
 
-    Scaffold(snackbarHost = { SnackbarHost(snack) }, topBar = {
+    // The top bar slides away as the list scrolls down and comes back on any scroll up.
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    Scaffold(modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection), snackbarHost = { SnackbarHost(snack) }, topBar = {
         TopAppBar(
+            scrollBehavior = scrollBehavior,
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (unmatched) "Not matched to a trick" else group?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -93,6 +97,7 @@ fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, on
             },
         )
     }) { pad ->
+        if (index == null) { Box(Modifier.padding(pad)) { LoadingState() }; return@Scaffold }
         val videos = if (unmatched) index?.unmatched.orEmpty() else group?.videos.orEmpty()
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             // The elements its videos name, most named first; each opens the tricks that use it.
