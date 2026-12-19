@@ -337,7 +337,11 @@ private fun ServerContestsTab(repo: Repository, api: ServerApi, refreshing: Bool
     }
 
     val q = searched.ifEmpty { null }
-    val list: PagedList<*> = when (view) {
+    // The view the list was made for. The LazyColumn below must read this, not [view]: its
+    // content runs again as soon as [view] changes, before this function composes the new
+    // list, and casting the old view's rows to the new view's type crashed the app.
+    val shownView = view
+    val list: PagedList<*> = when (shownView) {
         ContestsView.Contests -> rememberPaged(view, searched) { o, l -> api.contests(q, o, l) }
         ContestsView.Divisions -> rememberPaged(view, searched) { o, l -> api.divisions(q, o, l) }
         ContestsView.Players -> rememberPaged(view, searched) { o, l -> api.players(q, o, l) }
@@ -347,7 +351,7 @@ private fun ServerContestsTab(repo: Repository, api: ServerApi, refreshing: Bool
 
     HomeRefreshBox(refreshing, { onRefresh(); list.reset() }) {
         if (list.items.isEmpty()) {
-            val what = when (view) { ContestsView.Contests -> "contest"; ContestsView.Divisions -> "division"; ContestsView.Players -> "player" }
+            val what = when (shownView) { ContestsView.Contests -> "contest"; ContestsView.Divisions -> "division"; ContestsView.Players -> "player" }
             when {
                 list.first || list.error != null -> LoadErrorState(list.error, what) { list.more() }
                 searched.isNotEmpty() -> EmptyState("No $what matches \"$searched\".")
@@ -361,7 +365,7 @@ private fun ServerContestsTab(repo: Repository, api: ServerApi, refreshing: Bool
         val searching = searched.isNotEmpty()
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = chromePadding()) {
             @Suppress("UNCHECKED_CAST")
-            when (view) {
+            when (shownView) {
                 // Year headers on the plain list; a search lists best matches first instead.
                 ContestsView.Contests -> (list.items as List<BrowseContest>).let { rows ->
                     if (searching) items(rows, key = { it.key }) { c -> BrowseContestRow(c) { onOpen(ContestRoute.Contest(c.key)) } }
