@@ -84,9 +84,71 @@ import javax.crypto.spec.GCMParameterSpec
     val aspect: Float? = null,
     val wasLive: Boolean = false,
     val kind: String = "other",
+    /** The contest freestyle its title describes (core's ContestNamer), if any. */
+    val contest: ServerContest? = null,
     val chapters: List<ServerChapter> = emptyList(),
     val elements: List<ServerMention> = emptyList(),
 )
+@Serializable data class ServerContest(
+    val contest: String,
+    val year: Int? = null,
+    val division: String? = null,
+    val round: String? = null,
+    val place: Int? = null,
+    val player: String? = null,
+    val key: String,
+) {
+    fun entry() = dev.revolutions.core.ContestNamer.ContestEntry(contest, year, division, round, place, player)
+}
+
+// Server-side browsing (/browse/…): the Contests lists and pages, grouped, sorted and searched by
+// the server and read a page at a time.
+@Serializable data class BrowsePage<T>(val items: List<T> = emptyList(), val more: Boolean = false)
+@Serializable data class BrowseContest(
+    val key: String,
+    val name: String,
+    val contest: String,
+    val year: Int? = null,
+    val videoCount: Int,
+    val divisionCount: Int,
+    val thumbnailUrl: String? = null,
+)
+@Serializable data class BrowseDivision(
+    val key: String,
+    val label: String,
+    val group: String,
+    val videoCount: Int,
+    val contestCount: Int,
+    val thumbnailUrl: String? = null,
+)
+@Serializable data class BrowsePlayer(
+    val key: String,
+    val name: String,
+    val letter: String,
+    val videoCount: Int,
+    val firstYear: Int? = null,
+    val lastYear: Int? = null,
+    val thumbnailUrl: String? = null,
+) {
+    /** "2015–2025", "2019", or null. */
+    val yearRange get() = if (firstYear == null || lastYear == null) null else if (firstYear == lastYear) "$firstYear" else "$firstYear–$lastYear"
+}
+@Serializable data class BrowseFreestyle(val video: ServerVideo, val channelTitle: String, val playerName: String? = null)
+@Serializable data class BrowseContestDivision(
+    val key: String,
+    val label: String,
+    val group: String,
+    val videoCount: Int,
+    val rounds: List<String> = emptyList(),
+    val thumbnailUrl: String? = null,
+)
+@Serializable data class BrowseContestDetail(val contest: BrowseContest, val divisions: List<BrowseContestDivision>)
+@Serializable data class BrowseRound(val round: String? = null, val freestyles: List<BrowseFreestyle>)
+@Serializable data class BrowseContestDivisionDetail(val contest: BrowseContest, val division: BrowseContestDivision, val rounds: List<BrowseRound>)
+@Serializable data class BrowseDivisionContest(val contestKey: String, val name: String, val year: Int? = null, val videoCount: Int, val thumbnailUrl: String? = null)
+@Serializable data class BrowseDivisionDetail(val division: BrowseDivision, val contests: BrowsePage<BrowseDivisionContest>)
+@Serializable data class BrowsePlayerDetail(val player: BrowsePlayer, val freestyles: BrowsePage<BrowseFreestyle>)
+
 @Serializable data class Deleted(val channels: List<String> = emptyList(), val videos: List<String> = emptyList())
 @Serializable data class LibraryPage(
     val cursor: String,
@@ -152,6 +214,14 @@ interface ServerApi {
     @POST("channels") suspend fun addChannel(@Body body: AddChannelRequest): AddChannelResponse
     @GET("channels/{id}/import") suspend fun importProgress(@Path("id") id: String): ServerImport
     @DELETE("me/channels/{id}") suspend fun removeChannel(@Path("id") id: String): Response<Unit>
+
+    @GET("browse/contests") suspend fun contests(@Query("q") q: String?, @Query("offset") offset: Int, @Query("limit") limit: Int): BrowsePage<BrowseContest>
+    @GET("browse/contests/divisions") suspend fun divisions(@Query("q") q: String?, @Query("offset") offset: Int, @Query("limit") limit: Int): BrowsePage<BrowseDivision>
+    @GET("browse/contests/players") suspend fun players(@Query("q") q: String?, @Query("offset") offset: Int, @Query("limit") limit: Int): BrowsePage<BrowsePlayer>
+    @GET("browse/contest") suspend fun contest(@Query("key") key: String): BrowseContestDetail
+    @GET("browse/contest/division") suspend fun contestDivision(@Query("key") key: String, @Query("division") division: String): BrowseContestDivisionDetail
+    @GET("browse/division") suspend fun division(@Query("key") key: String, @Query("offset") offset: Int, @Query("limit") limit: Int): BrowseDivisionDetail
+    @GET("browse/player") suspend fun player(@Query("key") key: String, @Query("offset") offset: Int, @Query("limit") limit: Int): BrowsePlayerDetail
 
     @GET("admin/users") suspend fun adminUsers(): Response<List<AdminUser>>
     @PATCH("admin/users/{id}") suspend fun updateUser(@Path("id") id: String, @Body body: UserUpdate): Response<AdminUser>

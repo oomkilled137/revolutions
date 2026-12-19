@@ -113,6 +113,11 @@ class Repository(
     val trickIndex: StateFlow<TrickIndex?> =
         combine(dao.tricksWithChannel().conflate(), dao.trickAliases()) { v, a -> TrickIndex.build(v, a) }.shared()
 
+    /** The library's rows for [ids], by id: a server-listed video with the user's state. */
+    fun videosById(ids: List<String>): Flow<Map<String, VideoEntity>> =
+        if (ids.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyMap())
+        else ids.chunked(900).map { dao.videosFlow(it) }.let { flows -> combine(flows) { parts -> parts.flatMap { it.toList() }.associateBy { it.id } } }
+
     /** Contest freestyles (#68), read from every video's title and grouped. */
     val contestIndex: StateFlow<ContestIndex?> = dao.allWithChannel().conflate().map { ContestIndex.build(it) }.shared()
 

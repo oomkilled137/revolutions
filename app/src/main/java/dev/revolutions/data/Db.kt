@@ -311,6 +311,8 @@ interface YoyoDao {
     )
     suspend fun videosWithUserData(): List<VideoEntity>
     @Query("SELECT * FROM videos WHERE id IN (:ids)") suspend fun videosByIds(ids: List<String>): List<VideoEntity>
+    /** The library's rows for videos the server listed (their favorites and the like). */
+    @Query("SELECT * FROM videos WHERE id IN (:ids)") fun videosFlow(ids: List<String>): Flow<List<VideoEntity>>
     @Query("SELECT * FROM trick_aliases") suspend fun aliasesOnce(): List<TrickAlias>
     @Query(
         """UPDATE videos SET favorite = :favorite, userKind = :userKind, userTrick = :userTrick,

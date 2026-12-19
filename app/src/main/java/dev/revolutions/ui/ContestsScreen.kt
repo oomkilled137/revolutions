@@ -22,7 +22,15 @@ import dev.revolutions.data.ContestIndex
 import dev.revolutions.data.DivisionGroup
 import dev.revolutions.data.Freestyle
 import dev.revolutions.data.PlayerGroup
+import dev.revolutions.data.BrowseContest
+import dev.revolutions.data.BrowseDivision
+import dev.revolutions.data.BrowseFreestyle
+import dev.revolutions.data.BrowsePlayer
 import dev.revolutions.data.Repository
+import dev.revolutions.data.ServerApi
+import dev.revolutions.data.VideoEntity
+import dev.revolutions.data.VideoWithChannel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** A page under the Contests tab (#68); MainActivity turns it into a route. */
@@ -46,6 +54,8 @@ private fun count(n: Int, one: String, many: String = one + "s") = if (n == 1) "
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContestsTab(repo: Repository, refreshing: Boolean, onRefresh: () -> Unit, onOpen: (ContestRoute) -> Unit, onSources: () -> Unit) {
+    // Client build: the server groups and pages the lists; the standalone app groups its own.
+    repo.server?.let { return ServerContestsTab(repo, it.browse, refreshing, onRefresh, onOpen, onSources) }
     val index by repo.contestIndex.collectAsState()
     val status by repo.status.collectAsState()
     var view by rememberSaveable { mutableStateOf(ContestsView.Contests) }
@@ -193,6 +203,7 @@ private fun NotFound(text: String, pad: PaddingValues) = Box(Modifier.padding(pa
 /** One contest in one year: its divisions under their play styles. */
 @Composable
 fun ContestScreen(repo: Repository, key: String, onOpen: (ContestRoute) -> Unit, onBack: () -> Unit) {
+    repo.server?.let { return ServerContestScreen(it.browse, key, onOpen, onBack) }
     val index by repo.contestIndex.collectAsState()
     val contest = index?.contest(key)
     ContestPage(contest?.name ?: "", onBack = onBack) { pad ->
@@ -213,6 +224,7 @@ fun ContestScreen(repo: Repository, key: String, onOpen: (ContestRoute) -> Unit,
 /** One division at one contest: its rounds, Final first, each in place order. */
 @Composable
 fun ContestDivisionScreen(repo: Repository, contestKey: String, divisionKey: String, onOpenVideo: (String) -> Unit, onBack: () -> Unit) {
+    repo.server?.let { return ServerContestDivisionScreen(repo, it.browse, contestKey, divisionKey, onOpenVideo, onBack) }
     val index by repo.contestIndex.collectAsState()
     val contest = index?.contest(contestKey)
     val division = contest?.division(divisionKey)
@@ -234,6 +246,7 @@ fun ContestDivisionScreen(repo: Repository, contestKey: String, divisionKey: Str
 /** One division across contests: the contests that had it, newest first. */
 @Composable
 fun DivisionScreen(repo: Repository, key: String, onOpen: (ContestRoute) -> Unit, onBack: () -> Unit) {
+    repo.server?.let { return ServerDivisionScreen(it.browse, key, onOpen, onBack) }
     val index by repo.contestIndex.collectAsState()
     val division = index?.division(key)
     ContestPage(division?.label ?: "", onBack = onBack) { pad ->
@@ -254,6 +267,7 @@ fun DivisionScreen(repo: Repository, key: String, onOpen: (ContestRoute) -> Unit
 /** One player: their freestyles by year, newest first. */
 @Composable
 fun ContestantScreen(repo: Repository, key: String, onOpenVideo: (String) -> Unit, onBack: () -> Unit) {
+    repo.server?.let { return ServerContestantScreen(repo, it.browse, key, onOpenVideo, onBack) }
     val index by repo.contestIndex.collectAsState()
     val player = index?.player(key)
     ContestPage(player?.name ?: "", onBack = onBack) { pad ->
@@ -273,4 +287,191 @@ private fun playerLine(f: Freestyle): String {
     val contest = listOfNotNull(e.contest, e.year?.toString()).joinToString(" ")
     val stage = listOfNotNull(e.division, e.round).joinToString(" ").takeIf { it.isNotEmpty() }
     return listOfNotNull(contest, stage, e.place?.let(ContestIndex::ordinal)).joinToString(SEP)
+}
+
+// ---- Client build: the server groups and pages the Contests lists (/browse/…) --------------
+
+/** A row for a freestyle the server listed: the library's row when the app has the video. */
+private fun BrowseFreestyle.toFreestyle(local: Map<String, VideoEntity>): Freestyle? {
+    val c = video.contest ?: return null
+    val v = local[video.id] ?: VideoEntity(
+        id = video.id, channelId = video.channelId, title = video.title, publishedAt = video.publishedAt.orEmpty(),
+        thumbnailUrl = video.thumbnailUrl, kind = video.kind, durationSec = video.durationSec, wasLive = video.wasLive, aspect = video.aspect,
+    )
+    return Freestyle(VideoWithChannel(v, channelTitle), c.entry().let { e -> playerName?.let { e.copy(player = it) } ?: e })
+}
+
+/** [rows] as freestyles, kept up to date with the library (a heart tapped shows at once). */
+@Composable
+private fun rememberFreestyles(repo: Repository, rows: List<BrowseFreestyle>): List<Freestyle> {
+    val ids = remember(rows) { rows.map { it.video.id } }
+    val local by remember(ids) { repo.videosById(ids) }.collectAsState(initial = emptyMap())
+    return remember(rows, local) { rows.mapNotNull { it.toFreestyle(local) } }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ServerContestsTab(repo: Repository, api: ServerApi, refreshing: Boolean, onRefresh: () -> Unit, onOpen: (ContestRoute) -> Unit, onSources: () -> Unit) {
+    val status by repo.status.collectAsState()
+    var view by rememberSaveable { mutableStateOf(ContestsView.Contests) }
+    var query by rememberSaveable { mutableStateOf("") }
+    // The search the list shows: the box once typing pauses (cleared at once).
+    var searched by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(query) {
+        if (query.isNotBlank()) delay(SEARCH_DELAY_MS)
+        searched = query.trim()
+    }
+    val listState = rememberLazyListState()
+
+    HideOnScroll {
+    SearchAndViews(query, { query = it }) { modifier ->
+        SingleChoiceSegmentedButtonRow(modifier) {
+            ContestsView.entries.forEachIndexed { i, v ->
+                SegmentedButton(view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, ContestsView.entries.size)) {
+                    Text(v.label, maxLines = 1)
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    }
+
+    val q = searched.ifEmpty { null }
+    val list: PagedList<*> = when (view) {
+        ContestsView.Contests -> rememberPaged(view, searched) { o, l -> api.contests(q, o, l) }
+        ContestsView.Divisions -> rememberPaged(view, searched) { o, l -> api.divisions(q, o, l) }
+        ContestsView.Players -> rememberPaged(view, searched) { o, l -> api.players(q, o, l) }
+    }
+    LaunchedEffect(list) { listState.scrollToItem(0) }
+    LoadMoreNearEnd(listState, list)
+
+    HomeRefreshBox(refreshing, { onRefresh(); list.reset() }) {
+        if (list.items.isEmpty()) {
+            val what = when (view) { ContestsView.Contests -> "contest"; ContestsView.Divisions -> "division"; ContestsView.Players -> "player" }
+            when {
+                list.first || list.error != null -> LoadErrorState(list.error, what) { list.more() }
+                searched.isNotEmpty() -> EmptyState("No $what matches \"$searched\".")
+                status.running -> EmptyState("Importing videos. They'll appear here as they arrive.")
+                else -> EmptyState("No contest freestyles yet. Add a contest channel in Sources.") {
+                    Button(onClick = onSources) { Text("Choose channels") }
+                }
+            }
+            return@HomeRefreshBox
+        }
+        val searching = searched.isNotEmpty()
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = chromePadding()) {
+            @Suppress("UNCHECKED_CAST")
+            when (view) {
+                // Year headers on the plain list; a search lists best matches first instead.
+                ContestsView.Contests -> (list.items as List<BrowseContest>).let { rows ->
+                    if (searching) items(rows, key = { it.key }) { c -> BrowseContestRow(c) { onOpen(ContestRoute.Contest(c.key)) } }
+                    else sections(rows, { it.year?.toString() ?: ContestIndex.YEAR_UNKNOWN }, { it.key }) { c -> BrowseContestRow(c) { onOpen(ContestRoute.Contest(c.key)) } }
+                }
+                ContestsView.Divisions -> (list.items as List<BrowseDivision>).let { rows ->
+                    val row: @Composable (BrowseDivision) -> Unit = { d ->
+                        MediaRow(d.thumbnailUrl, d.label, count(d.videoCount, "video") + SEP + count(d.contestCount, "contest"), { onOpen(ContestRoute.Division(d.key)) })
+                    }
+                    if (searching) items(rows, key = { it.key }) { row(it) } else sections(rows, { it.group }, { it.key }) { row(it) }
+                }
+                ContestsView.Players -> sections(list.items as List<BrowsePlayer>, { it.letter }, { it.key }) { p ->
+                    MediaRow(p.thumbnailUrl, p.name, listOfNotNull(count(p.videoCount, "freestyle"), p.yearRange).joinToString(SEP), { onOpen(ContestRoute.Player(p.key)) })
+                }
+            }
+            pageFooter(list)
+        }
+    }
+}
+
+/** The end of a paged list: a spinner while the next page loads, or Try again if it failed. */
+private fun LazyListScope.pageFooter(list: PagedList<*>) {
+    if (list.loading || list.error != null) item(key = "page-footer", contentType = "footer") {
+        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+            if (list.error != null) TextButton(onClick = { list.more() }) { Text("Couldn't load more. Try again") }
+            else CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        }
+    }
+}
+
+@Composable
+private fun BrowseContestRow(c: BrowseContest, onClick: () -> Unit) = MediaRow(
+    thumbnailUrl = c.thumbnailUrl,
+    title = c.name,
+    subtitle = count(c.videoCount, "video") + SEP + count(c.divisionCount, "division"),
+    onClick = onClick,
+)
+
+@Composable
+private fun ServerContestScreen(api: ServerApi, key: String, onOpen: (ContestRoute) -> Unit, onBack: () -> Unit) {
+    val page = rememberLoaded(key) { api.contest(key) }
+    val contest = page.value
+    ContestPage(contest?.contest?.name ?: "", onBack = onBack) { pad ->
+        if (contest == null) { Box(Modifier.padding(pad)) { LoadErrorState(page.error, "contest", page::retry) }; return@ContestPage }
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            sections(contest.divisions, { it.group }, { it.key }) { d ->
+                MediaRow(
+                    thumbnailUrl = d.thumbnailUrl,
+                    title = d.label,
+                    subtitle = listOf(count(d.videoCount, "video"), d.rounds.joinToString(", ")).filter { it.isNotEmpty() }.joinToString(SEP),
+                    onClick = { onOpen(ContestRoute.ContestDivision(contest.contest.key, d.key)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ServerContestDivisionScreen(repo: Repository, api: ServerApi, contestKey: String, divisionKey: String, onOpenVideo: (String) -> Unit, onBack: () -> Unit) {
+    val page = rememberLoaded(contestKey, divisionKey) { api.contestDivision(contestKey, divisionKey) }
+    val d = page.value
+    val freestyles = rememberFreestyles(repo, remember(d) { d?.rounds?.flatMap { it.freestyles }.orEmpty() })
+    ContestPage(d?.division?.label ?: "", d?.contest?.name, onBack) { pad ->
+        if (d == null) { Box(Modifier.padding(pad)) { LoadErrorState(page.error, "division", page::retry) }; return@ContestPage }
+        val byId = freestyles.associateBy { it.video.id }
+        // No round header when the titles never say the round (the archive's).
+        val headers = d.rounds.any { it.round != null }
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            d.rounds.forEach { r ->
+                if (headers) item(key = "round-${r.round}", contentType = "section") { SectionHeader(r.round ?: ContestIndex.OTHER) }
+                items(r.freestyles.mapNotNull { byId[it.video.id] }, key = { it.video.id }, contentType = { "row" }) { f ->
+                    FreestyleRow(repo, f, f.entry.place?.let(ContestIndex::ordinal), onOpenVideo)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ServerDivisionScreen(api: ServerApi, key: String, onOpen: (ContestRoute) -> Unit, onBack: () -> Unit) {
+    var division by remember(key) { mutableStateOf<BrowseDivision?>(null) }
+    val list = rememberPaged(key) { o, l -> api.division(key, o, l).also { division = it.division }.contests }
+    val listState = rememberLazyListState()
+    LoadMoreNearEnd(listState, list)
+    ContestPage(division?.label ?: "", onBack = onBack) { pad ->
+        if (list.items.isEmpty()) { Box(Modifier.padding(pad)) { LoadErrorState(list.error, "division") { list.more() } }; return@ContestPage }
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = listState) {
+            items(list.items, key = { it.contestKey }) { c ->
+                MediaRow(c.thumbnailUrl, c.name, count(c.videoCount, "video"), { onOpen(ContestRoute.ContestDivision(c.contestKey, key)) })
+            }
+            pageFooter(list)
+        }
+    }
+}
+
+@Composable
+private fun ServerContestantScreen(repo: Repository, api: ServerApi, key: String, onOpenVideo: (String) -> Unit, onBack: () -> Unit) {
+    var player by remember(key) { mutableStateOf<BrowsePlayer?>(null) }
+    val list = rememberPaged(key) { o, l -> api.player(key, o, l).also { player = it.player }.freestyles }
+    val listState = rememberLazyListState()
+    LoadMoreNearEnd(listState, list)
+    val freestyles = rememberFreestyles(repo, remember(list.items.size) { list.items.toList() })
+    ContestPage(player?.name ?: "", onBack = onBack) { pad ->
+        if (freestyles.isEmpty()) { Box(Modifier.padding(pad)) { LoadErrorState(list.error, "player") { list.more() } }; return@ContestPage }
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = listState) {
+            sections(freestyles, { it.entry.year?.toString() ?: ContestIndex.YEAR_UNKNOWN }, { it.video.id }) { f ->
+                // The page is the player's: which contest leads, their name underneath.
+                FreestyleRow(repo, f, subtitle = f.title, onOpenVideo = onOpenVideo, title = playerLine(f).ifEmpty { f.video.title })
+            }
+            pageFooter(list)
+        }
+    }
 }

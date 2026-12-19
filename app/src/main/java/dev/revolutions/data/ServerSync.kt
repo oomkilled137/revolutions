@@ -42,6 +42,8 @@ class ServerSync(
 
     private val client = ServerClient(serverUrl, tokens) { _user.value = null }
     private val api get() = client.api
+    /** The server's browse endpoints (the Contests lists), read straight from the screens. */
+    val browse: ServerApi get() = client.api
 
     private var libraryCursor: String
         get() = prefs.getString(KEY_LIBRARY_CURSOR, "0")!!
