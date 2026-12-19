@@ -3,6 +3,7 @@ package dev.revolutions.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -177,9 +178,16 @@ private fun FreestyleRow(repo: Repository, f: Freestyle, subtitle: String?, onOp
 /** A Contests page: a top bar with Back, then its list; "Not found" once loaded if it's gone. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ContestPage(title: String, supporting: String? = null, onBack: () -> Unit, content: @Composable (PaddingValues) -> Unit) {
+private fun ContestPage(
+    title: String,
+    supporting: String? = null,
+    onBack: () -> Unit,
+    /** The page's list, so the top bar only slides away when the list can scroll. */
+    listState: LazyListState,
+    content: @Composable (PaddingValues) -> Unit,
+) {
     // The top bar slides away as the list scrolls down and comes back on any scroll up.
-    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val scrollBehavior = listScrollBehavior(listState)
     Scaffold(modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection), topBar = {
         TopAppBar(
             scrollBehavior = scrollBehavior,
@@ -206,9 +214,10 @@ fun ContestScreen(repo: Repository, key: String, onOpen: (ContestRoute) -> Unit,
     repo.server?.let { return ServerContestScreen(it.browse, key, onOpen, onBack) }
     val index by repo.contestIndex.collectAsState()
     val contest = index?.contest(key)
-    ContestPage(contest?.name ?: "", onBack = onBack) { pad ->
+    val pageList = rememberLazyListState()
+    ContestPage(contest?.name ?: "", onBack = onBack, listState = pageList) { pad ->
         if (contest == null) { if (index != null) NotFound("This contest isn't in your library any more.", pad) else Box(Modifier.padding(pad)) { LoadingState() }; return@ContestPage }
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = pageList) {
             sections(contest.divisions, { ContestIndex.styleGroup(it.key) }, { it.key }) { d ->
                 MediaRow(
                     thumbnailUrl = d.freestyles.first().video.thumbnailUrl,
@@ -228,11 +237,12 @@ fun ContestDivisionScreen(repo: Repository, contestKey: String, divisionKey: Str
     val index by repo.contestIndex.collectAsState()
     val contest = index?.contest(contestKey)
     val division = contest?.division(divisionKey)
-    ContestPage(division?.label ?: "", contest?.name, onBack) { pad ->
+    val pageList = rememberLazyListState()
+    ContestPage(division?.label ?: "", contest?.name, onBack, listState = pageList) { pad ->
         if (division == null) { if (index != null) NotFound("This division isn't in your library any more.", pad) else Box(Modifier.padding(pad)) { LoadingState() }; return@ContestPage }
         // No round header when the titles never say the round (the archive's).
         val headers = division.rounds.any { it.round != null }
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = pageList) {
             division.rounds.forEach { r ->
                 if (headers) item(key = "round-${r.label}", contentType = "section") { SectionHeader(r.label) }
                 items(r.freestyles, key = { it.video.id }, contentType = { "row" }) { f ->
@@ -249,9 +259,10 @@ fun DivisionScreen(repo: Repository, key: String, onOpen: (ContestRoute) -> Unit
     repo.server?.let { return ServerDivisionScreen(it.browse, key, onOpen, onBack) }
     val index by repo.contestIndex.collectAsState()
     val division = index?.division(key)
-    ContestPage(division?.label ?: "", onBack = onBack) { pad ->
+    val pageList = rememberLazyListState()
+    ContestPage(division?.label ?: "", onBack = onBack, listState = pageList) { pad ->
         if (division == null) { if (index != null) NotFound("This division isn't in your library any more.", pad) else Box(Modifier.padding(pad)) { LoadingState() }; return@ContestPage }
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = pageList) {
             items(division.contests, key = { it.contest.key }) { d ->
                 MediaRow(
                     thumbnailUrl = d.freestyles.first().video.thumbnailUrl,
@@ -270,9 +281,10 @@ fun ContestantScreen(repo: Repository, key: String, onOpenVideo: (String) -> Uni
     repo.server?.let { return ServerContestantScreen(repo, it.browse, key, onOpenVideo, onBack) }
     val index by repo.contestIndex.collectAsState()
     val player = index?.player(key)
-    ContestPage(player?.name ?: "", onBack = onBack) { pad ->
+    val pageList = rememberLazyListState()
+    ContestPage(player?.name ?: "", onBack = onBack, listState = pageList) { pad ->
         if (player == null) { if (index != null) NotFound("This player isn't in your library any more.", pad) else Box(Modifier.padding(pad)) { LoadingState() }; return@ContestPage }
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = pageList) {
             sections(player.freestyles, { it.entry.year?.toString() ?: ContestIndex.YEAR_UNKNOWN }, { it.video.id }) { f ->
                 // The page is the player's: which contest leads, their name underneath.
                 FreestyleRow(repo, f, subtitle = f.title, onOpenVideo = onOpenVideo, title = playerLine(f).ifEmpty { f.video.title })
@@ -408,9 +420,10 @@ private fun BrowseContestRow(c: BrowseContest, onClick: () -> Unit) = MediaRow(
 private fun ServerContestScreen(api: ServerApi, key: String, onOpen: (ContestRoute) -> Unit, onBack: () -> Unit) {
     val page = rememberLoaded(key) { api.contest(key) }
     val contest = page.value
-    ContestPage(contest?.contest?.name ?: "", onBack = onBack) { pad ->
+    val pageList = rememberLazyListState()
+    ContestPage(contest?.contest?.name ?: "", onBack = onBack, listState = pageList) { pad ->
         if (contest == null) { Box(Modifier.padding(pad)) { LoadErrorState(page.error, "contest", page::retry) }; return@ContestPage }
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = pageList) {
             sections(contest.divisions, { it.group }, { it.key }) { d ->
                 MediaRow(
                     thumbnailUrl = d.thumbnailUrl,
@@ -428,12 +441,13 @@ private fun ServerContestDivisionScreen(repo: Repository, api: ServerApi, contes
     val page = rememberLoaded(contestKey, divisionKey) { api.contestDivision(contestKey, divisionKey) }
     val d = page.value
     val freestyles = rememberFreestyles(repo, remember(d) { d?.rounds?.flatMap { it.freestyles }.orEmpty() })
-    ContestPage(d?.division?.label ?: "", d?.contest?.name, onBack) { pad ->
+    val pageList = rememberLazyListState()
+    ContestPage(d?.division?.label ?: "", d?.contest?.name, onBack, listState = pageList) { pad ->
         if (d == null) { Box(Modifier.padding(pad)) { LoadErrorState(page.error, "division", page::retry) }; return@ContestPage }
         val byId = freestyles.associateBy { it.video.id }
         // No round header when the titles never say the round (the archive's).
         val headers = d.rounds.any { it.round != null }
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = pageList) {
             d.rounds.forEach { r ->
                 if (headers) item(key = "round-${r.round}", contentType = "section") { SectionHeader(r.round ?: ContestIndex.OTHER) }
                 items(r.freestyles.mapNotNull { byId[it.video.id] }, key = { it.video.id }, contentType = { "row" }) { f ->
@@ -450,7 +464,7 @@ private fun ServerDivisionScreen(api: ServerApi, key: String, onOpen: (ContestRo
     val list = rememberPaged(key) { o, l -> api.division(key, o, l).also { division = it.division }.contests }
     val listState = rememberLazyListState()
     LoadMoreNearEnd(listState, list)
-    ContestPage(division?.label ?: "", onBack = onBack) { pad ->
+    ContestPage(division?.label ?: "", onBack = onBack, listState = listState) { pad ->
         if (list.items.isEmpty()) { Box(Modifier.padding(pad)) { LoadErrorState(list.error, "division") { list.more() } }; return@ContestPage }
         LazyColumn(Modifier.padding(pad).fillMaxSize(), state = listState) {
             items(list.items, key = { it.contestKey }) { c ->
@@ -468,7 +482,7 @@ private fun ServerContestantScreen(repo: Repository, api: ServerApi, key: String
     val listState = rememberLazyListState()
     LoadMoreNearEnd(listState, list)
     val freestyles = rememberFreestyles(repo, remember(list.items.size) { list.items.toList() })
-    ContestPage(player?.name ?: "", onBack = onBack) { pad ->
+    ContestPage(player?.name ?: "", onBack = onBack, listState = listState) { pad ->
         if (freestyles.isEmpty()) { Box(Modifier.padding(pad)) { LoadErrorState(list.error, "player") { list.more() } }; return@ContestPage }
         LazyColumn(Modifier.padding(pad).fillMaxSize(), state = listState) {
             sections(freestyles, { it.entry.year?.toString() ?: ContestIndex.YEAR_UNKNOWN }, { it.video.id }) { f ->

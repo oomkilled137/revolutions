@@ -185,7 +185,7 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
     changing?.let { v -> ChangeTrickDialog(repo, VideoWithChannel(v, title), index, onDone = { changing = null }) }
 
     // The top bar slides away as the list scrolls down and comes back on any scroll up.
-    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val scrollBehavior = listScrollBehavior(list)
     Scaffold(modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection), 
         topBar = {
             TopAppBar(

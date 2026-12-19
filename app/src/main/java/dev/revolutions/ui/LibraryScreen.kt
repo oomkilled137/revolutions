@@ -136,14 +136,16 @@ fun HomeScreen(
     }
 
     val landscape = isLandscape()
-    // Hide on scroll: a list scrolled down by more than a few pixels slides the bars away; any
-    // scroll up brings them back. Never during the tour, which points at them.
+    // Hide on scroll: a list that scrolls down by more than a few pixels slides the bars away;
+    // any scroll up, or a pull down at the top, brings them back. Only what the list really
+    // scrolled counts, so a drag on a list too short to scroll leaves the bars alone. Never
+    // during the tour, which points at them.
     var barsHidden by remember { mutableStateOf(false) }
     val hideOnScroll = remember {
         object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < -HIDE_SCROLL_PX) barsHidden = true
-                else if (available.y > HIDE_SCROLL_PX) barsHidden = false
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (consumed.y < -HIDE_SCROLL_PX) barsHidden = true
+                else if (consumed.y > HIDE_SCROLL_PX || available.y > HIDE_SCROLL_PX) barsHidden = false
                 return Offset.Zero
             }
         }

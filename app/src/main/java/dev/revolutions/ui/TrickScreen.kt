@@ -80,7 +80,8 @@ fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, on
     val snack = remember { SnackbarHostState() }
 
     // The top bar slides away as the list scrolls down and comes back on any scroll up.
-    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val pageList = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scrollBehavior = listScrollBehavior(pageList)
     Scaffold(modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection), snackbarHost = { SnackbarHost(snack) }, topBar = {
         TopAppBar(
             scrollBehavior = scrollBehavior,
@@ -99,7 +100,7 @@ fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, on
     }) { pad ->
         if (index == null) { Box(Modifier.padding(pad)) { LoadingState() }; return@Scaffold }
         val videos = if (unmatched) index?.unmatched.orEmpty() else group?.videos.orEmpty()
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = pageList) {
             // The elements its videos name, most named first; each opens the tricks that use it.
             val els = group?.let { g -> elements?.of(g)?.map { it.first } }.orEmpty()
             if (els.isNotEmpty()) item(key = "elements") {
