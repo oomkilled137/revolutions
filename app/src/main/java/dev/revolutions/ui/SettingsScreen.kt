@@ -8,7 +8,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.School
@@ -39,6 +39,9 @@ class Settings(private val prefs: SharedPreferences) {
     /** Elements (#13) whose tricks and videos the lists leave out; see HideElementsChip. */
     var hiddenElements by mutableStateOf(prefs.getStringSet(KEY_HIDDEN_ELEMENTS, null).orEmpty().toSet())
         private set
+
+    /** What the lists leave out: [hiddenElements], or nothing while the filter is off. */
+    val appliedHidden: Set<String> get() = if (HIDE_ELEMENTS_ENABLED) hiddenElements else emptySet()
 
     /** Client build: told about each change the user makes, to sync it ([SYNCED] keys). */
     var onChange: ((key: String, value: String?) -> Unit)? = null
@@ -98,90 +101,96 @@ class Settings(private val prefs: SharedPreferences) {
 
 val LocalSettings = staticCompositionLocalOf<Settings?> { null }
 
+/**
+ * The Hide elements filter is switched off: users didn't find it useful. Its chip is gone
+ * and the lists ignore the hidden set, which is still kept and synced, so setting this to
+ * true brings both back as they were.
+ */
+const val HIDE_ELEMENTS_ENABLED = false
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(
+fun SettingsTab(
     settings: Settings,
     onShowTutorial: () -> Unit,
-    onBack: () -> Unit,
     /** Client build only: the account section. */
     account: AccountSection? = null,
 ) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Settings") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            )
-        },
-    ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
-            if (account != null) {
-                SectionHeader("Account")
-                var confirmSignOut by remember { mutableStateOf(false) }
-                if (account.email != null) {
-                    ListItem(
-                        headlineContent = { Text(account.email) },
-                        supportingContent = { Text("Your loops, favorites and channels sync with the Revolutions server") },
-                        leadingContent = { Icon(Icons.Default.AccountCircle, null) },
-                        trailingContent = { TextButton(onClick = { confirmSignOut = true }) { Text("Sign out") } },
-                    )
-                } else {
-                    ListItem(
-                        headlineContent = { Text("Not signed in") },
-                        supportingContent = { Text("Sign in to sync with the web app and your other devices") },
-                        leadingContent = { Icon(Icons.Default.AccountCircle, null) },
-                        trailingContent = { Button(onClick = account.onSignIn) { Text("Sign in") } },
-                    )
-                }
-                if (confirmSignOut) AlertDialog(
-                    onDismissRequest = { confirmSignOut = false },
-                    title = { Text("Sign out?") },
-                    text = { Text("Your data stays on the server and comes back when you sign in again. Changes not synced yet are lost.") },
-                    confirmButton = { TextButton(onClick = { confirmSignOut = false; account.onSignOut() }) { Text("Sign out") } },
-                    dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(chromePadding())) {
+        if (account != null) {
+            SectionHeader("Account")
+            var confirmSignOut by remember { mutableStateOf(false) }
+            if (account.email != null) {
+                ListItem(
+                    headlineContent = { Text(account.email) },
+                    supportingContent = { Text("Your loops, favorites and channels sync with the Revolutions server") },
+                    leadingContent = { Icon(Icons.Default.AccountCircle, null) },
+                    trailingContent = { TextButton(onClick = { confirmSignOut = true }) { Text("Sign out") } },
+                )
+            } else {
+                ListItem(
+                    headlineContent = { Text("Not signed in") },
+                    supportingContent = { Text("Sign in to sync with the web app and your other devices") },
+                    leadingContent = { Icon(Icons.Default.AccountCircle, null) },
+                    trailingContent = { Button(onClick = account.onSignIn) { Text("Sign in") } },
                 )
             }
-
-            SectionHeader("Revolution")
-            SettingLabel(
-                "Default loop speed",
-                "The speed a loop starts at once you set B. Ask each time pauses and lets you pick. You can still change it while it loops.",
+            // The admin account: invites and users (the web app's Admin page).
+            if (account.onAdmin != null) ListItem(
+                headlineContent = { Text("Admin") },
+                supportingContent = { Text("Invite people and manage users") },
+                leadingContent = { Icon(Icons.Default.AdminPanelSettings, null) },
+                modifier = Modifier.selectable(selected = false, onClick = account.onAdmin, role = Role.Button),
             )
-            val options = listOf<Pair<Speed?, String>>(null to "Ask each time") + Speed.entries.map { it to it.label }
-            Column(Modifier.selectableGroup()) {
-                options.forEach { (speed, label) ->
-                    RadioRow(label, selected = settings.defaultSpeed == speed) { settings.updateDefaultSpeed(speed) }
-                }
-            }
-
-            SettingLabel(
-                "Frame buttons step",
-                "How far the buttons beside pause move the video, in frames. A frame is 1/30 s.",
-                Modifier.padding(top = 16.dp),
+            if (confirmSignOut) AlertDialog(
+                onDismissRequest = { confirmSignOut = false },
+                title = { Text("Sign out?") },
+                text = { Text("Your data stays on the server and comes back when you sign in again. Changes not synced yet are lost.") },
+                confirmButton = { TextButton(onClick = { confirmSignOut = false; account.onSignOut() }) { Text("Sign out") } },
+                dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
             )
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen, vertical = 8.dp)) {
-                FRAME_STEP_OPTIONS.forEachIndexed { i, n ->
-                    SegmentedButton(
-                        selected = settings.frameStep == n,
-                        onClick = { settings.updateFrameStep(n) },
-                        shape = SegmentedButtonDefaults.itemShape(i, FRAME_STEP_OPTIONS.size),
-                    ) { Text("$n") }
-                }
-            }
+        }
 
-            SectionHeader("Appearance")
-            SettingLabel("Theme", "System follows your phone's light or dark setting. The player is always dark.")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen, vertical = 8.dp)) {
-                ThemeMode.entries.forEachIndexed { i, mode ->
-                    SegmentedButton(
-                        selected = settings.theme == mode,
-                        onClick = { settings.updateTheme(mode) },
-                        shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
-                    ) { Text(mode.label) }
-                }
+        SectionHeader("Revolution")
+        SettingLabel(
+            "Default loop speed",
+            "The speed a loop starts at once you set B. Ask each time pauses and lets you pick. You can still change it while it loops.",
+        )
+        val options = listOf<Pair<Speed?, String>>(null to "Ask each time") + Speed.entries.map { it to it.label }
+        Column(Modifier.selectableGroup()) {
+            options.forEach { (speed, label) ->
+                RadioRow(label, selected = settings.defaultSpeed == speed) { settings.updateDefaultSpeed(speed) }
             }
+        }
 
+        SettingLabel(
+            "Frame buttons step",
+            "How far the buttons beside pause move the video, in frames. A frame is 1/30 s.",
+            Modifier.padding(top = 16.dp),
+        )
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen, vertical = 8.dp)) {
+            FRAME_STEP_OPTIONS.forEachIndexed { i, n ->
+                SegmentedButton(
+                    selected = settings.frameStep == n,
+                    onClick = { settings.updateFrameStep(n) },
+                    shape = SegmentedButtonDefaults.itemShape(i, FRAME_STEP_OPTIONS.size),
+                ) { Text("$n") }
+            }
+        }
+
+        SectionHeader("Appearance")
+        SettingLabel("Theme", "System follows your phone's light or dark setting. The player is always dark.")
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen, vertical = 8.dp)) {
+            ThemeMode.entries.forEachIndexed { i, mode ->
+                SegmentedButton(
+                    selected = settings.theme == mode,
+                    onClick = { settings.updateTheme(mode) },
+                    shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
+                ) { Text(mode.label) }
+            }
+        }
+
+        if (TOUR_ENABLED) {
             SectionHeader("Help")
             ListItem(
                 headlineContent = { Text("Show tutorial") },
@@ -189,22 +198,22 @@ fun SettingsScreen(
                 leadingContent = { Icon(Icons.Default.School, null) },
                 modifier = Modifier.selectable(selected = false, onClick = onShowTutorial, role = Role.Button),
             )
-
-            SectionHeader("About")
-            val uriHandler = LocalUriHandler.current
-            ListItem(
-                headlineContent = { Text("Source code") },
-                supportingContent = { Text("Free software under the GNU AGPL v3 or later · version ${BuildConfig.VERSION_NAME}") },
-                leadingContent = { Icon(Icons.Default.Code, null) },
-                modifier = Modifier.selectable(
-                    selected = false,
-                    // No browser installed: nothing to open it with, so do nothing.
-                    onClick = { runCatching { uriHandler.openUri(SOURCE_URL) } },
-                    role = Role.Button,
-                ),
-            )
-            Spacer(Modifier.height(24.dp))
         }
+
+        SectionHeader("About")
+        val uriHandler = LocalUriHandler.current
+        ListItem(
+            headlineContent = { Text("Source code") },
+            supportingContent = { Text("Free software under the GNU AGPL v3 or later · version ${BuildConfig.VERSION_NAME}") },
+            leadingContent = { Icon(Icons.Default.Code, null) },
+            modifier = Modifier.selectable(
+                selected = false,
+                // No browser installed: nothing to open it with, so do nothing.
+                onClick = { runCatching { uriHandler.openUri(SOURCE_URL) } },
+                role = Role.Button,
+            ),
+        )
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -212,7 +221,13 @@ fun SettingsScreen(
 const val SOURCE_URL = "https://github.com/oomkilled137/revolutions"
 
 /** The client build's account row: who's signed in (null: nobody) and what the buttons do. */
-class AccountSection(val email: String?, val onSignIn: () -> Unit, val onSignOut: () -> Unit)
+class AccountSection(
+    val email: String?,
+    val onSignIn: () -> Unit,
+    val onSignOut: () -> Unit,
+    /** Signed in as an admin: opens the Admin page. */
+    val onAdmin: (() -> Unit)? = null,
+)
 
 /** Choices for how many frames the frame buttons move. */
 private val FRAME_STEP_OPTIONS = listOf(1, 5, 10, 15, 30)

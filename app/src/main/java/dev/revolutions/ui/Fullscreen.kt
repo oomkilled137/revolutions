@@ -49,11 +49,10 @@ import androidx.core.view.WindowInsetsControllerCompat
 /**
  * Hides the system bars and locks the orientation to [portrait] or landscape while [fullscreen]
  * (the video's shape at first, then however the phone is turned; see FollowPhoneRotation).
- * Outside fullscreen the app is portrait-only (see the manifest): releasing the lock to
- * "unspecified" left the app stuck in landscape whenever the phone lay flat.
+ * Outside fullscreen the app turns with the device (respecting auto-rotate), so leaving the
+ * player releases the lock rather than forcing portrait. A phone lying flat keeps whichever way
+ * the player last had it until it's tilted; the menus work either way.
  */
-// Phone-only for now: layouts are portrait, and Android 16+ ignores these locks on large
-// screens anyway. Revisit with the tablet layout (#5).
 /** The player that last set the screen up (see [FullscreenWindowEffect]). */
 private var fullscreenOwner: Any? = null
 
@@ -76,7 +75,7 @@ fun FullscreenWindowEffect(fullscreen: Boolean, portrait: Boolean) {
         onDispose {
             if (fullscreenOwner === token) {
                 fullscreenOwner = null
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 bars.show(WindowInsetsCompat.Type.systemBars())
             }
         }

@@ -2,6 +2,11 @@ package dev.revolutions.ui
 
 import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,9 +52,10 @@ fun SignInScreen(signIn: suspend (idToken: String) -> Unit, onSkip: () -> Unit) 
     var error by remember { mutableStateOf<String?>(null) }
     val configured = BuildConfig.SERVER_URL.isNotBlank() && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
 
-    Surface(Modifier.fillMaxSize()) {
+    // Centred when it fits, scrollable when it doesn't (a phone in landscape).
+    Surface(Modifier.fillMaxSize()) { BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxSize().padding(32.dp),
+            Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(32.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -97,7 +103,7 @@ fun SignInScreen(signIn: suspend (idToken: String) -> Unit, onSkip: () -> Unit) 
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = onSkip, enabled = !busy) { Text("Not now") }
         }
-    }
+    } }
 }
 
 /** Shows Google's account picker and returns the chosen account's ID token for the server. */

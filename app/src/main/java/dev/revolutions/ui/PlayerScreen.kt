@@ -24,6 +24,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.layout.*
@@ -31,6 +34,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -189,7 +194,7 @@ fun PlayerScreen(
 
     val overflowMenu = @Composable {
         PlayerMenu(
-            hideOverlay,
+            hideOverlay = hideOverlay,
             onToggleOverlay = {
                 hideOverlay = !hideOverlay
                 YouTubeOverlayHack.setEnabled(context, hideOverlay)
@@ -242,6 +247,13 @@ fun PlayerScreen(
             // or down to hide. The bar is laid out for the screen, not the video's shape.
             else -> SheetPlayer(
                 title = video?.title.orEmpty(),
+                favorite = video?.favorite == true,
+                onToggleFavorite = {
+                    video?.let { v ->
+                        video = v.copy(favorite = !v.favorite)
+                        scope.launch { repo.toggleFavorite(v.id) }
+                    }
+                },
                 player = { player(it) },
                 aspect = aspect ?: if (vertical) 9f / 16f else 16f / 9f,
                 controls = {
@@ -454,6 +466,9 @@ private fun FollowPhoneRotation(enabled: Boolean, onTurned: (Boolean) -> Unit) {
 @Composable
 private fun SheetPlayer(
     title: String,
+    /** The heart in the top right corner, beside rotation lock and speed. */
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
     player: @Composable (Modifier) -> Unit,
     aspect: Float,
     controls: @Composable ColumnScope.() -> Unit,
@@ -494,7 +509,9 @@ private fun SheetPlayer(
     val sheet = rememberBottomSheetScaffoldState(rememberStandardBottomSheetState(skipHiddenState = false))
     val expanded = sheet.bottomSheetState.targetValue == SheetValue.Expanded
     val hidden = sheet.bottomSheetState.targetValue == SheetValue.Hidden
-    BackHandler(enabled = expanded) { scope.launch { sheet.bottomSheetState.partialExpand() } }
+    // Pulled up, the sheet is a screen of its own, so the phone's back leaves the player for the
+    // list (like the back button in the corner) rather than just lowering the sheet.
+    BackHandler(enabled = expanded) { onBack() }
     // Pulled up, the sheet is an ordinary screen of lists: the phone's navigation buttons come
     // back with it, and go again when it's pulled down (the player is otherwise fullscreen).
     val activity = LocalActivity.current
@@ -598,12 +615,21 @@ private fun SheetPlayer(
             }
         },
     ) {
+        // Pinch to zoom into part of the video (two fingers; one finger works as before). Turning
+        // the screen changes the video's size, which starts it over at normal size.
+        val zoom = remember { VideoZoom() }
+        val videoBounds = remember { arrayOf(Rect.Zero) }
         Box(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout),
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)
+                .pinchToZoom(zoom) { videoBounds[0] },
             // Vertical videos sit at the top, so the bar mostly covers the black space below.
             contentAlignment = if (aspect < 1f) Alignment.TopCenter else Alignment.Center,
         ) {
-            player(Modifier.aspectRatio(aspect))
+            player(
+                Modifier.aspectRatio(aspect)
+                    .onPlaced { val b = it.boundsInParent(); if (b.size != videoBounds[0].size) zoom.reset(); videoBounds[0] = b }
+                    .zoomedBy(zoom),
+            )
             // A tap on the video toggles the controls: it shows the centre play/pause button (and,
             // while paused, the frame buttons beside it) and brings the bar back if it's hidden or
             // faded; a tap beside the buttons while they're showing fades them away. A double tap
@@ -654,6 +680,17 @@ private fun SheetPlayer(
                     style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 24.dp, vertical = 12.dp),
                 )
+            }
+            // Zoomed in: a way back to the whole picture, shown with the rest of the controls.
+            AnimatedVisibility(
+                zoom.zoomed && controlsVisible, enter = fadeIn(), exit = fadeOut(tween(FADE_MS)),
+                // Under the back, rotation and speed buttons, so it never overlaps them.
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = { zoom.reset(); wake() },
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.Black.copy(alpha = 0.6f), contentColor = Color.White),
+                ) { Text("%.1f× · Reset zoom".format(zoom.scale)) }
             }
             // Play/pause in the middle of the screen, with the frame buttons either side when paused.
             AnimatedVisibility(centerVisible, enter = fadeIn(), exit = fadeOut(tween(FADE_MS)), modifier = Modifier.align(Alignment.Center)) {
@@ -717,6 +754,19 @@ private fun SheetPlayer(
                     modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilledIconButton(
+                            onClick = { onToggleFavorite(); wake() },
+                            modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = Color.Black.copy(alpha = 0.75f),
+                                contentColor = if (favorite) MaterialTheme.colorScheme.primary else Color.White,
+                            ),
+                        ) {
+                            Icon(
+                                if (favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                                if (favorite) "Remove from favorites" else "Add to favorites",
+                            )
+                        }
                         RotationLockButton(rotationLocked, onClick = { onToggleRotationLock(); wake() }, modifier = Modifier.tutorialTarget(TutorialStep.RotationLock))
                         SpeedButton(
                             speedLabel,
@@ -731,7 +781,12 @@ private fun SheetPlayer(
 }
 
 @Composable
-private fun PlayerMenu(hideOverlay: Boolean, onToggleOverlay: () -> Unit, mirror: Boolean, onToggleMirror: () -> Unit) {
+private fun PlayerMenu(
+    hideOverlay: Boolean,
+    onToggleOverlay: () -> Unit,
+    mirror: Boolean,
+    onToggleMirror: () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }

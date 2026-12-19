@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,7 +41,7 @@ private fun count(n: Int, one: String, many: String = one + "s") = if (n == 1) "
 
 /**
  * Contest freestyles from every channel, read from their titles: by contest and year, by
- * division, or by player. Laid out like the Tricks tab: one search box, the views, Favorites.
+ * division, or by player. Laid out like the Tutorials tab: one search box and the views.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,33 +49,29 @@ fun ContestsTab(repo: Repository, refreshing: Boolean, onRefresh: () -> Unit, on
     val index by repo.contestIndex.collectAsState()
     val status by repo.status.collectAsState()
     var view by rememberSaveable { mutableStateOf(ContestsView.Contests) }
-    var onlyFav by rememberSaveable { mutableStateOf(false) }
+    // Favorites has its own tab, so the list has no Favorites filter.
+    val onlyFav = false
     var query by rememberSaveable { mutableStateOf("") }
     val contestList = rememberLazyListState()
     val divisionList = rememberLazyListState()
     val playerList = rememberLazyListState()
     LaunchedEffect(query) { contestList.scrollToItem(0); divisionList.scrollToItem(0); playerList.scrollToItem(0) }
 
-    SearchField(query, { query = it }, "Search", Modifier.padding(horizontal = Dimens.screen, vertical = 8.dp))
-    Text(
-        "Filter By:",
-        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.sp),
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = Dimens.screen + 4.dp, bottom = 4.dp),
-    )
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen)) {
-        ContestsView.entries.forEachIndexed { i, v ->
-            SegmentedButton(view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, ContestsView.entries.size)) {
-                Text(v.label, maxLines = 1)
+    HideOnScroll {
+    SearchAndViews(query, { query = it }) { modifier ->
+        SingleChoiceSegmentedButtonRow(modifier) {
+            ContestsView.entries.forEachIndexed { i, v ->
+                SegmentedButton(view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, ContestsView.entries.size)) {
+                    Text(v.label, maxLines = 1)
+                }
             }
         }
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FavoritesChip(onlyFav) { onlyFav = !onlyFav }
+    Spacer(Modifier.height(8.dp))
     }
 
-    PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
-        val idx = index ?: run { LoadingState("Loading contests…"); return@PullToRefreshBox }
+    HomeRefreshBox(refreshing, onRefresh) {
+        val idx = index ?: run { LoadingState("Loading contests…"); return@HomeRefreshBox }
         // Filtering thousands of players is quick, but not free on every recomposition.
         val contests = remember(idx, query, onlyFav, view) { if (view == ContestsView.Contests) idx.filterContests(query, onlyFav) else emptyList() }
         val divisions = remember(idx, query, onlyFav, view) { if (view == ContestsView.Divisions) idx.filterDivisions(query, onlyFav) else emptyList() }
@@ -92,22 +89,22 @@ fun ContestsTab(repo: Repository, refreshing: Boolean, onRefresh: () -> Unit, on
                     Button(onClick = onSources) { Text("Choose channels") }
                 }
                 query.isNotBlank() -> EmptyState("No $what matches \"$query\".")
-                onlyFav -> EmptyState("No favorites yet. Tap a video's star to add one.")
+                onlyFav -> EmptyState("No favorites yet. Tap a video's heart to add one.")
                 else -> EmptyState("No ${what}s yet.")
             }
-            return@PullToRefreshBox
+            return@HomeRefreshBox
         }
         when (view) {
-            ContestsView.Contests -> LazyColumn(Modifier.fillMaxSize(), state = contestList) {
+            ContestsView.Contests -> LazyColumn(Modifier.fillMaxSize(), state = contestList, contentPadding = chromePadding()) {
                 // Year headers on the plain list; a search lists best matches first instead.
                 if (query.isBlank()) sections(contests, { it.yearLabel }, { it.key }) { c -> ContestRow(c) { onOpen(ContestRoute.Contest(c.key)) } }
                 else items(contests, key = { it.key }) { c -> ContestRow(c) { onOpen(ContestRoute.Contest(c.key)) } }
             }
-            ContestsView.Divisions -> LazyColumn(Modifier.fillMaxSize(), state = divisionList) {
+            ContestsView.Divisions -> LazyColumn(Modifier.fillMaxSize(), state = divisionList, contentPadding = chromePadding()) {
                 if (query.isBlank()) sections(divisions, { it.group }, { it.key }) { d -> DivisionRow(d) { onOpen(ContestRoute.Division(d.key)) } }
                 else items(divisions, key = { it.key }) { d -> DivisionRow(d) { onOpen(ContestRoute.Division(d.key)) } }
             }
-            ContestsView.Players -> LazyColumn(Modifier.fillMaxSize(), state = playerList) {
+            ContestsView.Players -> LazyColumn(Modifier.fillMaxSize(), state = playerList, contentPadding = chromePadding()) {
                 sections(players, { it.letter }, { it.key }) { p -> PlayerRow(p) { onOpen(ContestRoute.Player(p.key)) } }
             }
         }
@@ -153,12 +150,12 @@ private fun PlayerRow(p: PlayerGroup, onClick: () -> Unit) = MediaRow(
 
 /** One freestyle: tap to watch, long-press for the same options as any video row. */
 @Composable
-private fun FreestyleRow(repo: Repository, f: Freestyle, subtitle: String?, onOpenVideo: (String) -> Unit) {
+private fun FreestyleRow(repo: Repository, f: Freestyle, subtitle: String?, onOpenVideo: (String) -> Unit, title: String = f.title) {
     val scope = rememberCoroutineScope()
     VideoRow(
         f.video,
         showTricksState = false,
-        title = f.title,
+        title = title,
         subtitle = subtitle,
         accentSubtitle = false,
         onOpen = { onOpenVideo(f.video.id) },
@@ -171,8 +168,11 @@ private fun FreestyleRow(repo: Repository, f: Freestyle, subtitle: String?, onOp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ContestPage(title: String, supporting: String? = null, onBack: () -> Unit, content: @Composable (PaddingValues) -> Unit) {
-    Scaffold(topBar = {
+    // The top bar slides away as the list scrolls down and comes back on any scroll up.
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    Scaffold(modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection), topBar = {
         TopAppBar(
+            scrollBehavior = scrollBehavior,
             title = {
                 Column {
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -260,7 +260,8 @@ fun ContestantScreen(repo: Repository, key: String, onOpenVideo: (String) -> Uni
         if (player == null) { if (index != null) NotFound("This player isn't in your library any more.", pad) else Box(Modifier.padding(pad)) { LoadingState() }; return@ContestPage }
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             sections(player.freestyles, { it.entry.year?.toString() ?: ContestIndex.YEAR_UNKNOWN }, { it.video.id }) { f ->
-                FreestyleRow(repo, f, playerLine(f), onOpenVideo)
+                // The page is the player's: which contest leads, their name underneath.
+                FreestyleRow(repo, f, subtitle = f.title, onOpenVideo = onOpenVideo, title = playerLine(f).ifEmpty { f.video.title })
             }
         }
     }

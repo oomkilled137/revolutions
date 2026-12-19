@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,8 +79,11 @@ fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, on
     var changing by remember { mutableStateOf<VideoWithChannel?>(null) }
     val snack = remember { SnackbarHostState() }
 
-    Scaffold(snackbarHost = { SnackbarHost(snack) }, topBar = {
+    // The top bar slides away as the list scrolls down and comes back on any scroll up.
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    Scaffold(modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection), snackbarHost = { SnackbarHost(snack) }, topBar = {
         TopAppBar(
+            scrollBehavior = scrollBehavior,
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (unmatched) "Not matched to a trick" else group?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
