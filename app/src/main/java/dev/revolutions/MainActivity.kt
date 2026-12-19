@@ -26,6 +26,7 @@ import dev.revolutions.data.TokenStore
 import dev.revolutions.data.YouTubeApi
 import dev.revolutions.data.YoyoDb
 import dev.revolutions.ui.AccountSection
+import dev.revolutions.ui.AdminScreen
 import dev.revolutions.ui.ChannelScreen
 import dev.revolutions.ui.ContestDivisionScreen
 import dev.revolutions.ui.ContestRoute
@@ -33,12 +34,10 @@ import dev.revolutions.ui.ContestScreen
 import dev.revolutions.ui.ContestantScreen
 import dev.revolutions.ui.DivisionScreen
 import dev.revolutions.ui.SignInScreen
-import dev.revolutions.ui.HistoryScreen
 import dev.revolutions.ui.HomeScreen
 import dev.revolutions.ui.LocalSettings
 import dev.revolutions.ui.LocalTutorial
 import dev.revolutions.ui.Settings
-import dev.revolutions.ui.SettingsScreen
 import dev.revolutions.ui.RevolutionsTheme
 import dev.revolutions.ui.Tutorial
 import dev.revolutions.ui.TutorialOverlay
@@ -147,22 +146,19 @@ class MainActivity : ComponentActivity() {
                             onOpenChannel = { id -> nav.navigate("channel/$id") },
                             onOpenContest = { nav.navigate(contestRoute(it)) },
                             onSources = { nav.navigate("sources") },
-                            onHistory = { nav.navigate("history") },
-                            onSettings = { nav.navigate("settings") },
+                            settings = settings,
+                            account = server?.let {
+                                AccountSection(
+                                    user?.email,
+                                    onSignIn = { skippedSignIn = false },
+                                    onSignOut = { app.signOut(); skippedSignIn = false },
+                                    onAdmin = if (user?.role == "admin") ({ nav.navigate("admin") }) else null,
+                                )
+                            },
                         )
                     }
-                    composable("settings") {
-                        SettingsScreen(
-                            settings,
-                            onShowTutorial = {
-                                tutorial.requestReplay()
-                                nav.popBackStack("library", inclusive = false)
-                            },
-                            onBack = { nav.popBackStack() },
-                            account = server?.let {
-                                AccountSection(user?.email, onSignIn = { skippedSignIn = false }, onSignOut = { app.signOut(); skippedSignIn = false })
-                            },
-                        )
+                    composable("admin") {
+                        AdminScreen(server!!, me = user?.id, onBack = { nav.popBackStack() })
                     }
                     composable("channel/{id}") { entry ->
                         ChannelScreen(
@@ -209,9 +205,6 @@ class MainActivity : ComponentActivity() {
                     composable("contestant/{key}") { entry ->
                         ContestantScreen(repo, entry.arguments!!.getString("key")!!, onOpenVideo = { nav.navigate("player/$it") },
                             onBack = { nav.popBackStack() })
-                    }
-                    composable("history") {
-                        HistoryScreen(repo, onOpen = { nav.navigate("player/$it") }, onBack = { nav.popBackStack() })
                     }
                     composable("sources") {
                         SourcesScreen(repo, onBack = { nav.popBackStack() })

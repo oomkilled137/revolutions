@@ -34,8 +34,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -194,13 +194,6 @@ fun PlayerScreen(
 
     val overflowMenu = @Composable {
         PlayerMenu(
-            favorite = video?.favorite == true,
-            onToggleFavorite = {
-                video?.let { v ->
-                    video = v.copy(favorite = !v.favorite)
-                    scope.launch { repo.toggleFavorite(v.id) }
-                }
-            },
             hideOverlay = hideOverlay,
             onToggleOverlay = {
                 hideOverlay = !hideOverlay
@@ -254,6 +247,13 @@ fun PlayerScreen(
             // or down to hide. The bar is laid out for the screen, not the video's shape.
             else -> SheetPlayer(
                 title = video?.title.orEmpty(),
+                favorite = video?.favorite == true,
+                onToggleFavorite = {
+                    video?.let { v ->
+                        video = v.copy(favorite = !v.favorite)
+                        scope.launch { repo.toggleFavorite(v.id) }
+                    }
+                },
                 player = { player(it) },
                 aspect = aspect ?: if (vertical) 9f / 16f else 16f / 9f,
                 controls = {
@@ -466,6 +466,9 @@ private fun FollowPhoneRotation(enabled: Boolean, onTurned: (Boolean) -> Unit) {
 @Composable
 private fun SheetPlayer(
     title: String,
+    /** The heart in the top right corner, beside rotation lock and speed. */
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
     player: @Composable (Modifier) -> Unit,
     aspect: Float,
     controls: @Composable ColumnScope.() -> Unit,
@@ -506,7 +509,9 @@ private fun SheetPlayer(
     val sheet = rememberBottomSheetScaffoldState(rememberStandardBottomSheetState(skipHiddenState = false))
     val expanded = sheet.bottomSheetState.targetValue == SheetValue.Expanded
     val hidden = sheet.bottomSheetState.targetValue == SheetValue.Hidden
-    BackHandler(enabled = expanded) { scope.launch { sheet.bottomSheetState.partialExpand() } }
+    // Pulled up, the sheet is a screen of its own, so the phone's back leaves the player for the
+    // list (like the back button in the corner) rather than just lowering the sheet.
+    BackHandler(enabled = expanded) { onBack() }
     // Pulled up, the sheet is an ordinary screen of lists: the phone's navigation buttons come
     // back with it, and go again when it's pulled down (the player is otherwise fullscreen).
     val activity = LocalActivity.current
@@ -749,6 +754,19 @@ private fun SheetPlayer(
                     modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilledIconButton(
+                            onClick = { onToggleFavorite(); wake() },
+                            modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = Color.Black.copy(alpha = 0.75f),
+                                contentColor = if (favorite) MaterialTheme.colorScheme.primary else Color.White,
+                            ),
+                        ) {
+                            Icon(
+                                if (favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                                if (favorite) "Remove from favorites" else "Add to favorites",
+                            )
+                        }
                         RotationLockButton(rotationLocked, onClick = { onToggleRotationLock(); wake() }, modifier = Modifier.tutorialTarget(TutorialStep.RotationLock))
                         SpeedButton(
                             speedLabel,
@@ -764,8 +782,6 @@ private fun SheetPlayer(
 
 @Composable
 private fun PlayerMenu(
-    favorite: Boolean,
-    onToggleFavorite: () -> Unit,
     hideOverlay: Boolean,
     onToggleOverlay: () -> Unit,
     mirror: Boolean,
@@ -775,12 +791,6 @@ private fun PlayerMenu(
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
         DropdownMenu(open, { open = false }) {
-            // The same wording and icons as a list row's long-press menu.
-            DropdownMenuItem(
-                text = { Text(if (favorite) "Remove from favorites" else "Add to favorites") },
-                leadingIcon = { Icon(if (favorite) Icons.Outlined.StarBorder else Icons.Default.Star, null) },
-                onClick = { open = false; onToggleFavorite() },
-            )
             DropdownMenuItem(
                 text = { Text("Mirror video (left-handed)") },
                 trailingIcon = { Checkbox(mirror, onCheckedChange = null) },
