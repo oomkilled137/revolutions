@@ -115,7 +115,7 @@ fun ElementList(summary: List<ElementSummary>, hidden: Set<String>, onOpen: (Str
     // The tour points at the first type (Triangle), to open it.
     val firstType = summary.firstOrNull { Elements.members(it.element.key).isNotEmpty() }?.element?.key
     val tour = LocalTutorial.current
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = chromePadding()) {
         item(key = "header") { header() }
         Elements.Kind.entries.forEach { kind ->
             val rows = summary.filter { it.element.kind == kind }

@@ -105,7 +105,7 @@ enum class TutorialStep(
         button = "Next",
     ),
     Settings(
-        "Settings is in this menu, with Favorites and History: the default speed, how many frames the frame buttons step, the theme, and Show tutorial to see this again.",
+        "Settings is here: the default speed, how many frames the frame buttons step, the theme, and Show tutorial to see this again.",
         button = "Done",
     ),
 }

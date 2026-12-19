@@ -56,11 +56,11 @@ internal fun ChannelsTab(
             scope.launch { repo.deleteChannel(s.channel.id) }
         }
     }
-    PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+    HomeRefreshBox(refreshing, onRefresh) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(150.dp),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(Dimens.screen),
+            contentPadding = chromePadding(Dimens.screen),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

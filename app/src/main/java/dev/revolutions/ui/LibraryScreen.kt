@@ -2,7 +2,9 @@ package dev.revolutions.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
@@ -19,6 +21,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -31,9 +38,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -55,25 +59,26 @@ private enum class HomeTab(val label: String, val icon: ImageVector, val inMenu:
     Tricks("Tutorials", Icons.Default.School),
     Contests("Contests", Icons.Default.EmojiEvents),
     Channels("Channels", Icons.Default.Subscriptions),
-    // Not tabs of their own: icons in the ⋮ menu by the title (in the rail, landscape).
-    Favorites("Favorites", Icons.Default.Favorite, inMenu = true),
-    History("History", Icons.Default.History, inMenu = true),
+    Favorites("Favorites", Icons.Default.Favorite),
+    History("History", Icons.Default.History),
+    // Not a tab: a gear by the title (at the foot of the rail, landscape).
     Settings("Settings", Icons.Default.Settings, inMenu = true),
 }
 
 private val barTabs = HomeTab.entries.filterNot { it.inMenu }
-private val menuTabs = HomeTab.entries.filter { it.inMenu }
 
 /**
  * The app's main screen. Its tabs are Tutorials (from every channel), Contests (contest
- * freestyles by contest, division and player) and Channels (a grid of the library's channels;
- * each opens a page with just that channel's videos). Favorites, History and Settings are icons
- * in a small ⋮ menu by the title.
+ * freestyles by contest, division and player), Channels (a grid of the library's channels; each
+ * opens a page with just that channel's videos), Favorites and History. Settings is a gear by
+ * the title.
  *
- * Portrait: a top bar with the tab's name and the ⋮ menu, and a bottom bar of tabs. Both slide
- * away while a list scrolls down, along with the tab's search and filters, and come back as soon
- * as it scrolls up. Landscape: no top bar; the tabs and the ⋮ menu are in a rail down the side,
- * so the list gets the height. (Admin is in Settings.)
+ * Portrait: a top bar with the tab's name and the gear, and a bottom bar of tabs. Landscape: no
+ * top bar; the tabs spread down a rail, the gear at its foot. (Admin is in Settings.)
+ *
+ * Hide on scroll: the bars, and the tab's search and filters, sit over the list rather than
+ * above it, and slide away while it scrolls down and back as soon as it scrolls up. The list is
+ * padded by their height ([chromePadding]) and never resized, so it doesn't jump as they go.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -129,8 +134,8 @@ fun HomeScreen(
     }
 
     val landscape = isLandscape()
-    // Hide on scroll (portrait): a list scrolled down by more than a few pixels slides the bars
-    // away; any scroll up brings them back. Never during the tour, which points at them.
+    // Hide on scroll: a list scrolled down by more than a few pixels slides the bars away; any
+    // scroll up brings them back. Never during the tour, which points at them.
     var barsHidden by remember { mutableStateOf(false) }
     val hideOnScroll = remember {
         object : NestedScrollConnection {
@@ -143,44 +148,35 @@ fun HomeScreen(
     }
     LaunchedEffect(tab, landscape) { barsHidden = false }
     val showBars = !barsHidden || tutorial?.step != null
+    val chrome = remember { HomeChrome() }
+    LaunchedEffect(showBars) {
+        animate(chrome.shown, if (showBars) 1f else 0f, animationSpec = tween(200)) { v, _ -> chrome.shown = v }
+    }
 
     fun tabModifier(t: HomeTab) = when (t) {
         HomeTab.Channels -> Modifier.tutorialTarget(TutorialStep.ChannelsTab)
         else -> Modifier
     }
 
+    @Composable
+    fun SettingsButton() {
+        val pick = { select(HomeTab.Settings) }
+        val m = Modifier.tutorialTarget(TutorialStep.Settings)
+        if (tab == HomeTab.Settings) FilledTonalIconButton(onClick = pick, modifier = m) { Icon(Icons.Default.Settings, "Settings") }
+        else IconButton(onClick = pick, modifier = m) { Icon(Icons.Default.Settings, "Settings") }
+    }
+
     Scaffold(
-        topBar = {
-            if (!landscape) AnimatedVisibility(showBars, enter = expandVertically(), exit = shrinkVertically()) {
-                TopAppBar(
-                    title = { Text(tab.label) },
-                    actions = { MenuTabs(tab, ::select, rail = false, Modifier.tutorialTarget(TutorialStep.Settings)) },
-                )
-            }
-        },
-        bottomBar = {
-            if (!landscape) AnimatedVisibility(showBars, enter = expandVertically(expandFrom = Alignment.Top), exit = shrinkVertically(shrinkTowards = Alignment.Top)) {
-                NavigationBar {
-                    barTabs.forEach { t ->
-                        NavigationBarItem(
-                            modifier = tabModifier(t),
-                            selected = tab == t,
-                            onClick = { select(t) },
-                            icon = { Icon(t.icon, null) },
-                            label = { Text(t.label, maxLines = 1, softWrap = false) },
-                        )
-                    }
-                }
-            }
-        },
-        snackbarHost = { SnackbarHost(snack) },
-        // Landscape: the rail takes the start side's insets itself, the content the rest, so the
-        // cutout or navigation bar on that side isn't padded twice.
-        contentWindowInsets = if (landscape) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
-    ) { pad ->
-      Row(Modifier.padding(pad).fillMaxSize()) {
+        snackbarHost = { SnackbarHost(snack, Modifier.padding(bottom = with(LocalDensity.current) { chrome.bottomPx.toDp() })) },
+        // The bars are drawn here over the content, so the content takes no insets from the
+        // Scaffold. Landscape: the rail takes the start side's insets itself, the content the rest.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    ) { _ ->
+     Box(Modifier.fillMaxSize()) {
+      Row(Modifier.fillMaxSize()) {
         if (landscape) NavigationRail(windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)) {
-            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+            // The tabs spread evenly down the rail, the gear at its foot.
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
                 barTabs.forEach { t ->
                     NavigationRailItem(
                         modifier = tabModifier(t),
@@ -190,98 +186,140 @@ fun HomeScreen(
                         label = { Text(t.label) },
                     )
                 }
-                MenuTabs(tab, ::select, rail = true, Modifier.tutorialTarget(TutorialStep.Settings))
             }
+            SettingsButton()
         }
-        Column(
+        Box(
             Modifier.weight(1f).fillMaxHeight()
                 .then(if (landscape) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End)) else Modifier)
                 .nestedScroll(hideOnScroll),
         ) {
-          // The tab's search and filters hide with the bars (HideOnScroll).
-          CompositionLocalProvider(LocalHeaderShown provides showBars) {
-            SyncStatusLine(status)
-            val list = channels
-            when {
-                tab == HomeTab.Favorites -> FavoritesTab(repo, onOpen)
-                tab == HomeTab.History -> HistoryTab(repo, onOpen)
-                tab == HomeTab.Settings -> SettingsTab(
-                    settings,
-                    // The tour runs on the Tricks tab.
-                    onShowTutorial = {
-                        select(HomeTab.Tricks)
-                        tutorial?.requestReplay()
-                        tutorial?.startIfNew(hasChannels = channels?.isNotEmpty() == true)
-                    },
-                    account,
-                )
-                list == null -> Unit
-                list.isEmpty() -> EmptyState("Pick the channels you want to learn from.") {
-                    Button(onClick = onSources) { Text("Choose channels") }
+            CompositionLocalProvider(LocalHomeChrome provides chrome) {
+                val list = channels
+                when {
+                    tab == HomeTab.Favorites -> FavoritesTab(repo, onOpen)
+                    tab == HomeTab.History -> HistoryTab(repo, onOpen)
+                    tab == HomeTab.Settings -> SettingsTab(
+                        settings,
+                        // The tour runs on the Tricks tab.
+                        onShowTutorial = {
+                            select(HomeTab.Tricks)
+                            tutorial?.requestReplay()
+                            tutorial?.startIfNew(hasChannels = channels?.isNotEmpty() == true)
+                        },
+                        account,
+                    )
+                    list == null -> Unit
+                    list.isEmpty() -> EmptyState("Pick the channels you want to learn from.") {
+                        Button(onClick = onSources) { Text("Choose channels") }
+                    }
+                    tab == HomeTab.Tricks -> TricksTab(repo, refreshing, ::refresh, onOpen, onOpenLoop, onOpenTrick, onOpenElement)
+                    tab == HomeTab.Contests -> ContestsTab(repo, refreshing, ::refresh, onOpenContest, onSources)
+                    else -> ChannelsTab(repo, list, refreshing, ::refresh, onOpenChannel, onSources)
                 }
-                tab == HomeTab.Tricks -> TricksTab(repo, refreshing, ::refresh, onOpen, onOpenLoop, onOpenTrick, onOpenElement)
-                tab == HomeTab.Contests -> ContestsTab(repo, refreshing, ::refresh, onOpenContest, onSources)
-                else -> ChannelsTab(repo, list, refreshing, ::refresh, onOpenChannel, onSources)
             }
-          }
+            // The top bar (portrait) and the sync line, over the list; the tab's search and
+            // filters (HideOnScroll) sit just below them and slide away together.
+            Column(
+                Modifier.zIndex(2f).fillMaxWidth()
+                    .onSizeChanged { chrome.topPx = it.height }
+                    .offset { IntOffset(0, -((chrome.topPx + chrome.headerPx) * (1 - chrome.shown)).roundToInt()) }
+                    .background(MaterialTheme.colorScheme.surface),
+            ) {
+                if (!landscape) TopAppBar(title = { Text(tab.label) }, actions = { SettingsButton() })
+                SyncStatusLine(status)
+            }
         }
       }
+      if (!landscape) {
+          NavigationBar(
+              Modifier.align(Alignment.BottomCenter)
+                  .onSizeChanged { chrome.bottomPx = it.height }
+                  .offset { IntOffset(0, (chrome.bottomPx * (1 - chrome.shown)).roundToInt()) },
+          ) {
+              barTabs.forEach { t ->
+                  NavigationBarItem(
+                      modifier = tabModifier(t),
+                      selected = tab == t,
+                      onClick = { select(t) },
+                      icon = { Icon(t.icon, null) },
+                      label = { Text(t.label, maxLines = 1, softWrap = false) },
+                  )
+              }
+          }
+          // The list scrolls under the status bar once the top bar is away: keep it clear.
+          Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(MaterialTheme.colorScheme.surface))
+      }
+     }
     }
 }
 
 /**
- * Favorites, History and Settings: a ⋮ button (a rail item in landscape) that fades in a small
- * column of their icons, below it or, from the rail, beside it.
+ * Where the home screen's bars are, for hide on scroll: their heights in pixels, and how far
+ * shown they are (1 shown, 0 away). Read in the layout phase, so sliding doesn't recompose.
  */
-@Composable
-private fun MenuTabs(tab: HomeTab, onPick: (HomeTab) -> Unit, rail: Boolean, modifier: Modifier = Modifier) {
-    val open = remember { MutableTransitionState(false) }
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    Box(modifier.onSizeChanged { size = it }) {
-        val toggle = { open.targetState = !open.targetState }
-        if (rail) NavigationRailItem(
-            selected = tab.inMenu,
-            onClick = toggle,
-            icon = { Icon(if (tab.inMenu) tab.icon else Icons.Default.MoreVert, "More") },
-            label = { Text(if (tab.inMenu) tab.label else "More") },
-        ) else IconButton(onClick = toggle) { Icon(Icons.Default.MoreVert, "More") }
-        if (open.currentState || open.targetState) {
-            Popup(
-                alignment = if (rail) Alignment.TopStart else Alignment.TopEnd,
-                offset = if (rail) IntOffset(size.width, 0) else IntOffset(0, size.height),
-                onDismissRequest = { open.targetState = false },
-                properties = PopupProperties(focusable = true),
-            ) {
-                AnimatedVisibility(open, enter = fadeIn(), exit = fadeOut()) {
-                    Surface(
-                        shape = MaterialTheme.shapes.extraLarge,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shadowElevation = 3.dp,
-                        modifier = Modifier.padding(4.dp),
-                    ) {
-                        Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            menuTabs.forEach { t ->
-                                val pick = { open.targetState = false; onPick(t) }
-                                if (tab == t) FilledTonalIconButton(onClick = pick) { Icon(t.icon, t.label) }
-                                else IconButton(onClick = pick) { Icon(t.icon, t.label) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+@Stable
+class HomeChrome {
+    /** The top bar and the sync line (0 in landscape, without a top bar, while not syncing). */
+    var topPx by mutableIntStateOf(0)
+    /** The tab's search and filters (HideOnScroll), 0 for a tab without. */
+    var headerPx by mutableIntStateOf(0)
+    var bottomPx by mutableIntStateOf(0)
+    var shown by mutableFloatStateOf(1f)
+    /** Which HideOnScroll owns [headerPx], so the one leaving doesn't zero the one arriving. */
+    internal var headerOwner: Any? = null
 }
 
-/** Whether a home tab's search and filters show; they hide with the bars while a list scrolls down. */
-val LocalHeaderShown = staticCompositionLocalOf { true }
+val LocalHomeChrome = staticCompositionLocalOf<HomeChrome?> { null }
 
-/** A tab's search and filters: slide away with the bars on the home screen (always shown elsewhere). */
+/** Room for the home screen's bars, search and filters over a list (none on other screens). */
+@Composable
+fun chromePadding(): PaddingValues {
+    val c = LocalHomeChrome.current ?: return PaddingValues(0.dp)
+    return with(LocalDensity.current) { PaddingValues(top = (c.topPx + c.headerPx).toDp(), bottom = c.bottomPx.toDp()) }
+}
+
+/** [chromePadding] plus [extra] all round (e.g. a grid's own padding). */
+@Composable
+fun chromePadding(extra: androidx.compose.ui.unit.Dp): PaddingValues {
+    val c = chromePadding()
+    return PaddingValues(start = extra, end = extra, top = c.calculateTopPadding() + extra, bottom = c.calculateBottomPadding() + extra)
+}
+
+/**
+ * A home tab's search and filters: over the top of its list, just below the top bar, sliding
+ * away with the bars. Elsewhere (no [LocalHomeChrome]) just a column.
+ */
 @Composable
 fun HideOnScroll(content: @Composable ColumnScope.() -> Unit) {
-    AnimatedVisibility(LocalHeaderShown.current, enter = expandVertically(), exit = shrinkVertically()) {
-        Column(content = content)
-    }
+    val c = LocalHomeChrome.current ?: return Column(content = content)
+    val owner = remember { Any() }
+    DisposableEffect(c) { onDispose { if (c.headerOwner === owner) { c.headerOwner = null; c.headerPx = 0 } } }
+    Column(
+        Modifier.zIndex(1f).fillMaxWidth()
+            .onSizeChanged { c.headerOwner = owner; c.headerPx = it.height }
+            .offset { IntOffset(0, (c.topPx - (c.topPx + c.headerPx) * (1 - c.shown)).roundToInt()) }
+            .background(MaterialTheme.colorScheme.surface),
+        content = content,
+    )
+}
+
+/** Pull to refresh for a home tab, its spinner below the bars and search rather than under them. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeRefreshBox(refreshing: Boolean, onRefresh: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+    val state = rememberPullToRefreshState()
+    val top = chromePadding().calculateTopPadding()
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize(),
+        state = state,
+        indicator = {
+            PullToRefreshDefaults.Indicator(state = state, isRefreshing = refreshing, modifier = Modifier.align(Alignment.TopCenter).padding(top = top))
+        },
+        content = content,
+    )
 }
 
 /** How far one scroll step must move before the bars hide or come back, so a jitter doesn't. */
@@ -312,7 +350,7 @@ private fun TricksTab(
     // The tour's Elements step moves on once the view is showing, however it got there.
     val tour = LocalTutorial.current
     LaunchedEffect(view, tour?.step) { if (view == TricksView.Elements) tour?.complete(TutorialStep.ElementsView) }
-    // Favorites has its own page (the ⋮ menu), so the list has no Favorites filter.
+    // Favorites has its own tab, so the list has no Favorites filter.
     val onlyFav = false
     var query by rememberSaveable { mutableStateOf("") }
     val videoList = rememberLazyListState()
@@ -362,7 +400,7 @@ private fun TricksTab(
     // Only on the plain view, so it doesn't get in the way of a search.
     val showRecent = query.isBlank() && !onlyFav && recent.isNotEmpty()
     val idx = index
-    PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+    HomeRefreshBox(refreshing, onRefresh) {
         val els = elements
         if (view == TricksView.Elements) {
             val search = Search(query)
@@ -383,7 +421,7 @@ private fun TricksTab(
                 tricks == null -> LoadingState()
                 tricks.isEmpty() && query.isNotBlank() -> EmptyState("No trick matches \"$query\".")
                 tricks.isEmpty() && onlyFav -> EmptyState("No favorites yet. Tap a video's heart to add one.")
-                else -> LazyColumn(Modifier.fillMaxSize(), state = trickList) {
+                else -> LazyColumn(Modifier.fillMaxSize(), state = trickList, contentPadding = chromePadding()) {
                     if (showRecent) item(key = "recent") { RecentRow(recent, onOpen, onOpenLoop) }
                     items(tricks.orEmpty(), key = { it.key }) { g -> TrickRow(g) { onOpenTrick(g.key) } }
                     if (idx != null && idx.unmatched.isNotEmpty() && query.isBlank() && !onlyFav) item(key = "unmatched") {
@@ -412,7 +450,7 @@ private fun TricksTab(
                     },
                 )
             } else {
-                LazyColumn(Modifier.fillMaxSize(), state = videoList) {
+                LazyColumn(Modifier.fillMaxSize(), state = videoList, contentPadding = chromePadding()) {
                     if (showRecent) item(key = "recent") { RecentRow(recent, onOpen, onOpenLoop) }
                     itemsIndexed(list.orEmpty(), key = { _, v -> v.id }) { i, v ->
                         VideoRow(

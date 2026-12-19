@@ -106,7 +106,7 @@ fun SettingsTab(
     /** Client build only: the account section. */
     account: AccountSection? = null,
 ) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(chromePadding())) {
         if (account != null) {
             SectionHeader("Account")
             var confirmSignOut by remember { mutableStateOf(false) }

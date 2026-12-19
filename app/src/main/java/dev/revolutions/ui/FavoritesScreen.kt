@@ -23,7 +23,7 @@ fun FavoritesTab(repo: Repository, onOpen: (String) -> Unit) {
     when {
         list == null -> LoadingState()
         list.isEmpty() -> EmptyState("Tap the heart on a video to keep it here.")
-        else -> LazyColumn(Modifier.fillMaxSize()) {
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = chromePadding()) {
             items(list, key = { it.video.id }) { vc ->
                 VideoRow(
                     vc.video,
