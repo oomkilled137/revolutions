@@ -68,6 +68,7 @@ fun TrickIndex.filter(query: String, onlyFav: Boolean): List<TrickGroup> {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, onOpenElement: (String) -> Unit, onBack: () -> Unit) {
+    repo.server?.let { return ServerTrickScreen(repo, it.browse, trickKey, onOpen, onOpenElement, onBack) }
     val index by repo.trickIndex.collectAsState()
     val elements by repo.elementIndex.collectAsState()
     val scope = rememberCoroutineScope()
@@ -159,14 +160,20 @@ fun TrickScreen(repo: Repository, trickKey: String, onOpen: (String) -> Unit, on
 
 /** "Change trick…" for one video: pick or type a trick, or say it isn't one. */
 @Composable
-fun ChangeTrickDialog(repo: Repository, vc: VideoWithChannel, index: TrickIndex?, onDone: () -> Unit) {
+fun ChangeTrickDialog(
+    repo: Repository, vc: VideoWithChannel, index: TrickIndex?, onDone: () -> Unit,
+    /** Client build: its trick as the server lists it (there's no [index]). */
+    current: String? = null,
+) {
     val scope = rememberCoroutineScope()
     val style = TrickNamer.styleOf(vc.video.title)
+    val api = repo.server?.browse
     TrickNameDialog(
         title = "Trick for this video",
         hint = vc.video.title,
-        initial = index?.trickOf(vc.video.id)?.name.orEmpty(),
+        initial = current ?: index?.trickOf(vc.video.id)?.name.orEmpty(),
         suggestions = index?.groups?.filter { it.style == style }?.map { it.name }.orEmpty(),
+        suggest = api?.let { trickSuggester(it, style) },
         onDismiss = onDone,
         onSave = { name -> onDone(); scope.launch { repo.setVideoTrick(vc.video.id, name) } },
         extraActions = {
@@ -179,7 +186,7 @@ fun ChangeTrickDialog(repo: Repository, vc: VideoWithChannel, index: TrickIndex?
 }
 
 @Composable
-private fun TrickNameDialog(
+internal fun TrickNameDialog(
     title: String,
     hint: String,
     initial: String,
@@ -187,12 +194,22 @@ private fun TrickNameDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
     extraActions: @Composable RowScope.() -> Unit = {},
+    /** Client build: asks the server for names matching what's typed, instead of [suggestions]. */
+    suggest: (suspend (String) -> List<String>)? = null,
 ) {
     var text by remember { mutableStateOf(initial) }
-    val matches = remember(text, suggestions) {
+    var found by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(text) {
+        val q = text.trim()
+        if (suggest == null || q.length < 2) { found = emptyList(); return@LaunchedEffect }
+        kotlinx.coroutines.delay(SEARCH_DELAY_MS)
+        found = runCatching { suggest(q) }.getOrDefault(emptyList())
+    }
+    val matches = remember(text, suggestions, found) {
         val q = text.trim()
         if (q.length < 2) emptyList()
-        else suggestions.filter { it.contains(q, ignoreCase = true) && !it.equals(q, ignoreCase = true) }.distinct().take(5)
+        else (if (suggest != null) found else suggestions.filter { it.contains(q, ignoreCase = true) })
+            .filter { !it.equals(q, ignoreCase = true) }.distinct().take(5)
     }
     AlertDialog(
         onDismissRequest = onDismiss,

@@ -338,7 +338,7 @@ fun HomeRefreshBox(refreshing: Boolean, onRefresh: () -> Unit, content: @Composa
 /** How far one scroll step must move before the bars hide or come back, so a jitter doesn't. */
 private const val HIDE_SCROLL_PX = 4f
 
-private enum class TricksView(val label: String) { Videos("Videos"), ByTrick("Tricks"), Elements("Elements") }
+internal enum class TricksView(val label: String) { Videos("Videos"), ByTrick("Tricks"), Elements("Elements") }
 
 /** Tutorials from every channel: as a list of videos, grouped by trick, or by element. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -352,6 +352,7 @@ private fun TricksTab(
     onOpenTrick: (String) -> Unit,
     onOpenElement: (String) -> Unit,
 ) {
+    repo.server?.let { return ServerTricksTab(repo, it.browse, refreshing, onRefresh, onOpen, onOpenLoop, onOpenTrick, onOpenElement) }
     val scope = rememberCoroutineScope()
     val index by repo.trickIndex.collectAsState()
     val elements by repo.elementIndex.collectAsState()
@@ -598,7 +599,7 @@ internal fun VideoRow(
 
 /** "Pick up where you left off": saved loops and partly watched videos that have loops. */
 @Composable
-private fun RecentRow(items: List<RecentItem>, onOpen: (String) -> Unit, onOpenLoop: (String, Long) -> Unit) {
+internal fun RecentRow(items: List<RecentItem>, onOpen: (String) -> Unit, onOpenLoop: (String, Long) -> Unit) {
     Column(Modifier.padding(bottom = 8.dp)) {
         SectionHeader("Pick up where you left off", Modifier.padding(top = 0.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = Dimens.screen), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

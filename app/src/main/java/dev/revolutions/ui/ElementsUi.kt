@@ -27,7 +27,7 @@ import dev.revolutions.data.Repository
  * the lists.
  */
 
-private val Elements.Kind.plural get() = when (this) {
+internal val Elements.Kind.plural get() = when (this) {
     Elements.Kind.Mount -> "Mounts"
     Elements.Kind.Combo -> "Combos"
     Elements.Kind.Element -> "Elements"
@@ -155,6 +155,7 @@ fun ElementScreen(
     repo: Repository, key: String, page: ElementPage,
     onOpenElement: (String, ElementPage) -> Unit, onOpenTrick: (String) -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit,
 ) {
+    repo.server?.let { return ServerElementScreen(repo, it.browse, key, page, onOpenElement, onOpenTrick, onOpen, onBack) }
     val element = Elements.get(key)
     val name = element?.name ?: key
     val tricks by repo.trickIndex.collectAsState()

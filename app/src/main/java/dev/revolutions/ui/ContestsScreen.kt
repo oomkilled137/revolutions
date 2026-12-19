@@ -399,7 +399,7 @@ private fun ServerContestsTab(repo: Repository, api: ServerApi, refreshing: Bool
 }
 
 /** The end of a paged list: a spinner while the next page loads, or Try again if it failed. */
-private fun LazyListScope.pageFooter(list: PagedList<*>) {
+internal fun LazyListScope.pageFooter(list: PagedList<*>) {
     if (list.loading || list.error != null) item(key = "page-footer", contentType = "footer") {
         Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
             if (list.error != null) TextButton(onClick = { list.more() }) { Text("Couldn't load more. Try again") }

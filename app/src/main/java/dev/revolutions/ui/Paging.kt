@@ -23,6 +23,9 @@ import retrofit2.HttpException
 /** Rows asked for at a time; the next page loads as the list nears its end. */
 const val BROWSE_PAGE = 50
 
+/** The most rows the server gives in one page. */
+private const val MAX_PAGE = 200
+
 /** How many rows from the end the next page starts loading. */
 private const val LOAD_AHEAD = 15
 
@@ -70,6 +73,41 @@ class PagedList<T>(private val scope: CoroutineScope, private val fetch: suspend
                 if (gen == generation) error = loadErrorOf(e)
             } finally {
                 if (gen == generation) { loading = false; first = false }
+            }
+        }
+    }
+
+    /**
+     * Reads what's loaded again and swaps it in at once, keeping the list's place (after an edit
+     * the server's grouping changes). Falls back to [reset] when nothing is loaded yet.
+     */
+    fun refresh() {
+        if (items.isEmpty()) return reset()
+        val want = items.size
+        generation++
+        job?.cancel()
+        val gen = generation
+        loading = true
+        error = null
+        job = scope.launch {
+            try {
+                val fresh = mutableListOf<T>()
+                var more = true
+                while (more && fresh.size < want) {
+                    val page = fetch(fresh.size, minOf(MAX_PAGE, want - fresh.size).coerceAtLeast(BROWSE_PAGE))
+                    fresh += page.items
+                    more = page.more
+                    if (page.items.isEmpty()) break
+                }
+                if (gen != generation) return@launch
+                items.clear(); items += fresh
+                hasMore = more
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (gen == generation) error = loadErrorOf(e)
+            } finally {
+                if (gen == generation) loading = false
             }
         }
     }
