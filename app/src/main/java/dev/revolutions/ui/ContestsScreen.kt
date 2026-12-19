@@ -41,7 +41,7 @@ private fun count(n: Int, one: String, many: String = one + "s") = if (n == 1) "
 
 /**
  * Contest freestyles from every channel, read from their titles: by contest and year, by
- * division, or by player. Laid out like the Tricks tab: one search box, the views, Favorites.
+ * division, or by player. Laid out like the Tutorials tab: one search box and the views.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,13 +49,15 @@ fun ContestsTab(repo: Repository, refreshing: Boolean, onRefresh: () -> Unit, on
     val index by repo.contestIndex.collectAsState()
     val status by repo.status.collectAsState()
     var view by rememberSaveable { mutableStateOf(ContestsView.Contests) }
-    var onlyFav by rememberSaveable { mutableStateOf(false) }
+    // Favorites has its own tab, so the list has no Favorites filter.
+    val onlyFav = false
     var query by rememberSaveable { mutableStateOf("") }
     val contestList = rememberLazyListState()
     val divisionList = rememberLazyListState()
     val playerList = rememberLazyListState()
     LaunchedEffect(query) { contestList.scrollToItem(0); divisionList.scrollToItem(0); playerList.scrollToItem(0) }
 
+    HideOnScroll {
     SearchAndViews(query, { query = it }) { modifier ->
         SingleChoiceSegmentedButtonRow(modifier) {
             ContestsView.entries.forEachIndexed { i, v ->
@@ -65,12 +67,11 @@ fun ContestsTab(repo: Repository, refreshing: Boolean, onRefresh: () -> Unit, on
             }
         }
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FavoritesChip(onlyFav) { onlyFav = !onlyFav }
+    Spacer(Modifier.height(8.dp))
     }
 
-    PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
-        val idx = index ?: run { LoadingState("Loading contests…"); return@PullToRefreshBox }
+    HomeRefreshBox(refreshing, onRefresh) {
+        val idx = index ?: run { LoadingState("Loading contests…"); return@HomeRefreshBox }
         // Filtering thousands of players is quick, but not free on every recomposition.
         val contests = remember(idx, query, onlyFav, view) { if (view == ContestsView.Contests) idx.filterContests(query, onlyFav) else emptyList() }
         val divisions = remember(idx, query, onlyFav, view) { if (view == ContestsView.Divisions) idx.filterDivisions(query, onlyFav) else emptyList() }
@@ -91,19 +92,19 @@ fun ContestsTab(repo: Repository, refreshing: Boolean, onRefresh: () -> Unit, on
                 onlyFav -> EmptyState("No favorites yet. Tap a video's heart to add one.")
                 else -> EmptyState("No ${what}s yet.")
             }
-            return@PullToRefreshBox
+            return@HomeRefreshBox
         }
         when (view) {
-            ContestsView.Contests -> LazyColumn(Modifier.fillMaxSize(), state = contestList) {
+            ContestsView.Contests -> LazyColumn(Modifier.fillMaxSize(), state = contestList, contentPadding = chromePadding()) {
                 // Year headers on the plain list; a search lists best matches first instead.
                 if (query.isBlank()) sections(contests, { it.yearLabel }, { it.key }) { c -> ContestRow(c) { onOpen(ContestRoute.Contest(c.key)) } }
                 else items(contests, key = { it.key }) { c -> ContestRow(c) { onOpen(ContestRoute.Contest(c.key)) } }
             }
-            ContestsView.Divisions -> LazyColumn(Modifier.fillMaxSize(), state = divisionList) {
+            ContestsView.Divisions -> LazyColumn(Modifier.fillMaxSize(), state = divisionList, contentPadding = chromePadding()) {
                 if (query.isBlank()) sections(divisions, { it.group }, { it.key }) { d -> DivisionRow(d) { onOpen(ContestRoute.Division(d.key)) } }
                 else items(divisions, key = { it.key }) { d -> DivisionRow(d) { onOpen(ContestRoute.Division(d.key)) } }
             }
-            ContestsView.Players -> LazyColumn(Modifier.fillMaxSize(), state = playerList) {
+            ContestsView.Players -> LazyColumn(Modifier.fillMaxSize(), state = playerList, contentPadding = chromePadding()) {
                 sections(players, { it.letter }, { it.key }) { p -> PlayerRow(p) { onOpen(ContestRoute.Player(p.key)) } }
             }
         }

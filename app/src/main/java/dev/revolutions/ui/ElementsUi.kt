@@ -115,7 +115,7 @@ fun ElementList(summary: List<ElementSummary>, hidden: Set<String>, onOpen: (Str
     // The tour points at the first type (Triangle), to open it.
     val firstType = summary.firstOrNull { Elements.members(it.element.key).isNotEmpty() }?.element?.key
     val tour = LocalTutorial.current
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = chromePadding()) {
         item(key = "header") { header() }
         Elements.Kind.entries.forEach { kind ->
             val rows = summary.filter { it.element.kind == kind }
@@ -171,7 +171,7 @@ fun ElementScreen(
     // A member that's a type itself (Tower in Picture) counts everything under it.
     val members = Elements.members(key).mapNotNull { all?.get(it.key) }.sortedByDescending { it.tricks.size + it.videos.size }
     val overview = page == ElementPage.Default && members.isNotEmpty()
-    val hidden = settings?.hiddenElements.orEmpty()
+    val hidden = settings?.appliedHidden.orEmpty()
     val isHidden = key in Elements.expand(hidden)
     val lower = name.lowercase()
     val tour = LocalTutorial.current

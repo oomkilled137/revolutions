@@ -56,11 +56,11 @@ internal fun ChannelsTab(
             scope.launch { repo.deleteChannel(s.channel.id) }
         }
     }
-    PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+    HomeRefreshBox(refreshing, onRefresh) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(150.dp),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(Dimens.screen),
+            contentPadding = chromePadding(Dimens.screen),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -177,7 +177,7 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
     var changing by remember { mutableStateOf<VideoEntity?>(null) }
     val videos by remember(query, onlyFav) { repo.videos(channelId, query, onlyFav) }.collectAsState(initial = null)
     val elements by repo.elementIndex.collectAsState()
-    val hidden = LocalSettings.current?.hiddenElements.orEmpty()
+    val hidden = LocalSettings.current?.appliedHidden.orEmpty()
     val shown = videos?.let { list -> if (onlyTutorials) list.filter { it.inTricks } else list }
         ?.filterNot { elements?.hides(it.id, hidden) == true }
     val title = channel?.title.orEmpty()
@@ -211,7 +211,7 @@ fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit,
             ) {
                 FavoritesChip(onlyFav) { onlyFav = !onlyFav }
                 FilterChip(onlyTutorials, { onlyTutorials = !onlyTutorials }, label = { Text("Tutorials only") })
-                HideElementsChip()
+                if (HIDE_ELEMENTS_ENABLED) HideElementsChip()
             }
             Spacer(Modifier.height(8.dp))
             if (shown != null && shown.isEmpty()) {

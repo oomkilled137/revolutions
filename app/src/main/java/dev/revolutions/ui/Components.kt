@@ -202,7 +202,7 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
  */
 @Composable
 fun LoadingState(text: String? = null) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(chromePadding())) {
         Column(
             Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(32.dp),
             verticalArrangement = Arrangement.Center,
@@ -220,7 +220,7 @@ fun LoadingState(text: String? = null) {
 /** A centred message for an empty list. Scrollable so pull-to-refresh still works around it. */
 @Composable
 fun EmptyState(text: String, action: (@Composable () -> Unit)? = null) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(chromePadding())) {
         Column(
             Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(32.dp),
             verticalArrangement = Arrangement.Center,
