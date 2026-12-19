@@ -107,6 +107,7 @@ dependencies {
     implementation(libs.credentials)
     implementation(libs.credentials.play.services)
     implementation(libs.googleid)
+    implementation(libs.play.services.base) // GoogleApiAvailability: why Play services is unusable
 
     implementation(libs.retrofit)
     implementation(libs.retrofit.kotlinx.serialization)
