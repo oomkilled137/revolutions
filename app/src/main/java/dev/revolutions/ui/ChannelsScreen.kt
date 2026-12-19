@@ -162,6 +162,7 @@ private fun CardBody(picture: @Composable () -> Unit, title: String, line1: Stri
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChannelScreen(repo: Repository, channelId: String, onOpen: (String) -> Unit, onBack: () -> Unit) {
+    repo.server?.let { return ServerChannelScreen(repo, it.browse, channelId, onOpen, onBack) }
     val scope = rememberCoroutineScope()
     val channels by repo.channels.collectAsState(initial = null)
     val channel = channels?.firstOrNull { it.id == channelId }

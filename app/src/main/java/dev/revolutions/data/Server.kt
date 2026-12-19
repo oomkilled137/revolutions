@@ -273,6 +273,10 @@ interface ServerApi {
     @GET("browse/tutorials/others") suspend fun otherVideos(@Query("q") q: String, @Query("offset") offset: Int, @Query("limit") limit: Int): BrowsePage<BrowseTutorial>
     @GET("browse/tricks") suspend fun tricks(@Query("q") q: String?, @Query("style") style: String?, @Query("offset") offset: Int, @Query("limit") limit: Int): BrowseTrickList
     @GET("browse/trick") suspend fun trick(@Query("key") key: String, @Query("offset") offset: Int, @Query("limit") limit: Int): BrowseTrickDetail
+    @GET("browse/channel") suspend fun channel(
+        @Query("id") id: String, @Query("q") q: String?, @Query("tutorials") tutorials: Boolean, @Query("favorites") favorites: Boolean,
+        @Query("offset") offset: Int, @Query("limit") limit: Int,
+    ): BrowsePage<BrowseTutorial>
     @GET("browse/elements") suspend fun elements(@Query("exact") exact: Boolean): List<BrowseElement>
     @GET("browse/element") suspend fun element(@Query("key") key: String, @Query("exact") exact: Boolean, @Query("offset") offset: Int, @Query("limit") limit: Int): BrowseElementDetail
 

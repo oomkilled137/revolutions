@@ -2,7 +2,10 @@ package dev.revolutions.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -544,5 +548,92 @@ private fun LazyListScope.looseVideos(videos: List<BrowseTutorial>, onOpen: (Str
     item(key = "loose") { SectionHeader("Not matched to a trick") }
     items(videos, key = { it.video.id }) { v ->
         MediaRow(v.video.thumbnailUrl, v.video.title, v.channelTitle, onClick = { onOpen(v.video.id) })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ServerChannelScreen(repo: Repository, api: ServerApi, channelId: String, onOpen: (String) -> Unit, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val channels by repo.channels.collectAsState(initial = null)
+    val channel = channels?.firstOrNull { it.id == channelId }
+    // The channel was removed (from Sources): nothing left to show.
+    LaunchedEffect(channels) { if (channels != null && channel == null) onBack() }
+    var query by rememberSaveable { mutableStateOf("") }
+    var searched by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(query) {
+        if (query.isNotBlank()) delay(SEARCH_DELAY_MS)
+        searched = query.trim()
+    }
+    var onlyFav by rememberSaveable { mutableStateOf(false) }
+    var onlyTutorials by rememberSaveable { mutableStateOf(false) }
+    var changing by remember { mutableStateOf<TutorialRow?>(null) }
+    val q = searched.ifEmpty { null }
+    // The server pages the channel newest first, each tutorial with its trick as the user has it.
+    val videos = rememberPaged(searched, onlyFav, onlyTutorials) { o, l -> api.channel(channelId, q, onlyTutorials, onlyFav, o, l) }
+    RefreshOnEdits(repo, videos)
+    val list = rememberLazyListState()
+    LaunchedEffect(videos) { list.scrollToItem(0) }
+    LoadMoreNearEnd(list, videos)
+    // A heart or a Tutorials change made here shows at once.
+    val rows = rememberTutorialRows(repo, videos.items).filter { (!onlyTutorials || it.video.inTricks) && (!onlyFav || it.video.favorite) }
+    val title = channel?.title.orEmpty()
+
+    changing?.let { r -> ChangeTrickDialog(repo, VideoWithChannel(r.video, title), null, onDone = { changing = null }, current = r.trickName) }
+
+    val scrollBehavior = listScrollBehavior(list)
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            TopAppBar(
+                scrollBehavior = scrollBehavior,
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (channel != null) {
+                            ChannelAvatar(channel.thumbnailUrl, title, 32.dp)
+                            Spacer(Modifier.width(12.dp))
+                        }
+                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            )
+        },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            SearchField(query, { query = it }, "Search $title", Modifier.padding(horizontal = Dimens.screen, vertical = 8.dp))
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.screen),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FavoritesChip(onlyFav) { onlyFav = !onlyFav }
+                FilterChip(onlyTutorials, { onlyTutorials = !onlyTutorials }, label = { Text("Tutorials only") })
+            }
+            Spacer(Modifier.height(8.dp))
+            if (rows.isEmpty()) {
+                when {
+                    videos.first || videos.error != null -> LoadErrorState(videos.error, "channel") { videos.more() }
+                    q != null -> EmptyState("Nothing matches \"$searched\".")
+                    onlyFav -> EmptyState("No favorites from this channel yet.")
+                    onlyTutorials -> EmptyState("No tutorials from this channel yet.")
+                    else -> EmptyState("No videos from this channel yet.")
+                }
+            } else {
+                LazyColumn(Modifier.fillMaxSize(), state = list) {
+                    items(rows, key = { it.video.id }) { r ->
+                        VideoRow(
+                            r.video,
+                            showTricksState = true,
+                            onOpen = { onOpen(r.video.id) },
+                            onFavorite = { scope.launch { repo.toggleFavorite(r.video.id) } },
+                            onSetInTricks = { inTricks -> scope.launch { repo.setInTricks(r.video.id, inTricks) } },
+                            subtitle = if (r.video.inTricks) r.trickName else null,
+                            onChangeTrick = { changing = r },
+                        )
+                    }
+                    pageFooter(videos)
+                }
+            }
+        }
     }
 }
