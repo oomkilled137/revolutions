@@ -17,6 +17,7 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -34,6 +35,20 @@ import javax.crypto.spec.GCMParameterSpec
 @Serializable data class ServerUser(val id: String, val email: String, val name: String, val picture: String? = null, val role: String)
 @Serializable data class TokenResponse(val accessToken: String, val expiresIn: Int, val refreshToken: String? = null, val user: ServerUser)
 @Serializable data class ServerError(val error: String, val message: String? = null)
+
+// Admin (the web app's Admin page): users and invites.
+@Serializable data class AdminUser(
+    val id: String,
+    val email: String,
+    val name: String = "",
+    val role: String,
+    val disabled: Boolean = false,
+    val devices: Int = 0,
+    val lastSeenAt: String? = null,
+)
+@Serializable data class UserUpdate(val disabled: Boolean? = null, val role: String? = null)
+@Serializable data class Invite(val email: String, val createdAt: String, val usedAt: String? = null)
+@Serializable data class InviteRequest(val email: String)
 
 @Serializable data class ServerChannel(
     val id: String,
@@ -137,6 +152,13 @@ interface ServerApi {
     @POST("channels") suspend fun addChannel(@Body body: AddChannelRequest): AddChannelResponse
     @GET("channels/{id}/import") suspend fun importProgress(@Path("id") id: String): ServerImport
     @DELETE("me/channels/{id}") suspend fun removeChannel(@Path("id") id: String): Response<Unit>
+
+    @GET("admin/users") suspend fun adminUsers(): Response<List<AdminUser>>
+    @PATCH("admin/users/{id}") suspend fun updateUser(@Path("id") id: String, @Body body: UserUpdate): Response<AdminUser>
+    @DELETE("admin/users/{id}") suspend fun removeUser(@Path("id") id: String): Response<Unit>
+    @GET("admin/invites") suspend fun invites(): Response<List<Invite>>
+    @POST("admin/invites") suspend fun invite(@Body body: InviteRequest): Response<Invite>
+    @DELETE("admin/invites/{email}") suspend fun removeInvite(@Path("email") email: String): Response<Unit>
 }
 
 /** The server's answer to a request that failed, with its error code (e.g. not_invited). */

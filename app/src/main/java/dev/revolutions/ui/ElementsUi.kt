@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import dev.revolutions.core.Elements
 import dev.revolutions.data.ElementIndex
@@ -175,8 +176,11 @@ fun ElementScreen(
     val lower = name.lowercase()
     val tour = LocalTutorial.current
     LaunchedEffect(overview) { if (overview) tour?.complete(TutorialStep.OpenElementType) }
-    Scaffold(topBar = {
+    // The top bar slides away as the list scrolls down and comes back on any scroll up.
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    Scaffold(modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection), topBar = {
         TopAppBar(
+            scrollBehavior = scrollBehavior,
             title = {
                 Text(when (page) {
                     ElementPage.All -> "All $lower tricks"

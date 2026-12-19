@@ -333,6 +333,20 @@ class ServerSync(
         pullUserData()
     }
 
+    // ---- Admin ------------------------------------------------------------------------------
+
+    /**
+     * An admin call (the Admin page). An error answer becomes a [ServerException] with the
+     * server's message; no connection becomes one saying so.
+     */
+    suspend fun <T> admin(call: suspend ServerApi.() -> retrofit2.Response<T>): T? {
+        val res = try { api.call() } catch (e: java.io.IOException) {
+            throw ServerException(0, "offline", "Can't reach the server.")
+        }
+        if (!res.isSuccessful) throw res.toServerException()
+        return res.body()
+    }
+
     // ---- Mapping ----------------------------------------------------------------------------
 
     private fun VideoEntity.toSync(at: Long) = SyncVideoState(

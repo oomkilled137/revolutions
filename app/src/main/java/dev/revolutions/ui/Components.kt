@@ -13,8 +13,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -157,6 +157,21 @@ fun SearchField(
     )
 }
 
+/**
+ * A video's own favorite button: a heart, filled when it's a favorite. The same on every list row
+ * and in the player, as on the web.
+ */
+@Composable
+fun FavoriteButton(favorite: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color? = null) {
+    IconButton(onClick = onClick, modifier = modifier) {
+        Icon(
+            if (favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+            if (favorite) "Remove from favorites" else "Add to favorites",
+            tint = tint ?: if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 /** The favorites filter, the same wherever a list can be narrowed to favorites. */
 @Composable
 fun FavoritesChip(selected: Boolean, onClick: () -> Unit) {
@@ -165,7 +180,7 @@ fun FavoritesChip(selected: Boolean, onClick: () -> Unit) {
         onClick = onClick,
         label = { Text("Favorites") },
         leadingIcon = {
-            Icon(if (selected) Icons.Default.Star else Icons.Outlined.StarBorder, null, Modifier.size(FilterChipDefaults.IconSize))
+            Icon(if (selected) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder, null, Modifier.size(FilterChipDefaults.IconSize))
         },
     )
 }

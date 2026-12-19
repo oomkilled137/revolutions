@@ -196,6 +196,7 @@ class Repository(
      * player; [rememberPosition] stamps it on leaving. Stored on the device only.
      */
     val history = dao.history()
+    val favorites = dao.favorites()
 
     /** Takes one video out of the history; returns a function that puts it back. */
     suspend fun removeFromHistory(id: String): suspend () -> Unit {
