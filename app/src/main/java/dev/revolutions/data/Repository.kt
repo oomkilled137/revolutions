@@ -93,9 +93,38 @@ class Repository(
     }
 
     /** Client build: uploads changes shortly after they're made (several quick edits go together). */
-    private fun pushSoon() {
+    private fun pushSoon(delayMs: Long = 2000) {
         if (server == null) return
-        scope.launch { kotlinx.coroutines.delay(2000); runSync() }
+        scope.launch {
+            kotlinx.coroutines.delay(delayMs)
+            val tutorials = tutorialEditsWaiting
+            tutorialEditsWaiting = false
+            runSync()
+            if (tutorials) _tutorialEdits.value++
+        }
+    }
+
+    /** A trick or Tutorials change waits to go up; the server's lists change once it has. */
+    @Volatile private var tutorialEditsWaiting = false
+    private val _tutorialEdits = MutableStateFlow(0)
+    /**
+     * Client build: bumped once the server has a change to the user's tricks or Tutorials (a
+     * rename, a video's trick, in or out of Tutorials), so its lists can be read again.
+     */
+    val tutorialEdits: StateFlow<Int> = _tutorialEdits
+
+    private suspend fun tutorialsChanged(vararg ids: String) {
+        tutorialEditsWaiting = true
+        ids.forEach { server?.recordVideo(it) }
+        // Sooner than other edits: the lists are waiting on it.
+        pushSoon(300)
+    }
+
+    /** Client build: the library's rows for a trick the server listed, to rename it. */
+    suspend fun trickGroupOf(key: String, name: String, style: String, ids: List<String>): TrickGroup {
+        val titles = dao.channelsOnce().associate { it.id to it.title }
+        val videos = ids.chunked(900).flatMap { dao.videosByIds(it) }.associateBy { it.id }
+        return TrickGroup(key, name, style, ids.mapNotNull { id -> videos[id]?.let { VideoWithChannel(it, titles[it.channelId].orEmpty()) } })
     }
     suspend fun segment(id: Long) = dao.segment(id)
 
@@ -113,11 +142,16 @@ class Repository(
     val trickIndex: StateFlow<TrickIndex?> =
         combine(dao.tricksWithChannel().conflate(), dao.trickAliases()) { v, a -> TrickIndex.build(v, a) }.shared()
 
+    /** The library's rows for [ids], by id: a server-listed video with the user's state. */
+    fun videosById(ids: List<String>): Flow<Map<String, VideoEntity>> =
+        if (ids.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyMap())
+        else ids.chunked(900).map { dao.videosFlow(it) }.let { flows -> combine(flows) { parts -> parts.flatMap { it.toList() }.associateBy { it.id } } }
+
     /** Contest freestyles (#68), read from every video's title and grouped. */
     val contestIndex: StateFlow<ContestIndex?> = dao.allWithChannel().conflate().map { ContestIndex.build(it) }.shared()
 
     /** Puts one video under [name]; null = back to automatic, "" = not one trick. */
-    suspend fun setVideoTrick(id: String, name: String?) { dao.setUserTrick(id, name?.trim()); changed(id) }
+    suspend fun setVideoTrick(id: String, name: String?) { dao.setUserTrick(id, name?.trim()); tutorialsChanged(id) }
 
     /**
      * Renames a trick, or merges it into another when [name] matches one. Applies to the
@@ -133,14 +167,14 @@ class Repository(
         dao.upsertAliases(autoKeys.map { TrickAlias(it, clean) })
         dao.renameUserTricks(group.videos.map { it.video.id }, clean)
         autoKeys.forEach { server?.recordAlias(it, clean) }
-        changed(*previousUserTricks.map { it.first }.toTypedArray())
+        tutorialsChanged(*previousUserTricks.map { it.first }.toTypedArray())
         return {
             dao.deleteAliases(autoKeys)
             dao.upsertAliases(previousAliases)
             previousUserTricks.forEach { (id, n) -> dao.setUserTrick(id, n) }
             val before = previousAliases.associateBy { it.key }
             autoKeys.forEach { server?.recordAlias(it, before[it]?.name) }
-            changed(*previousUserTricks.map { it.first }.toTypedArray())
+            tutorialsChanged(*previousUserTricks.map { it.first }.toTypedArray())
         }
     }
 
@@ -220,7 +254,7 @@ class Repository(
     /** Move a video into or out of the Tricks view. Pass null to go back to the automatic choice. */
     suspend fun setInTricks(id: String, inTricks: Boolean?) {
         dao.setUserKind(id, inTricks?.let { if (it) Classifier.TUTORIAL else Classifier.OTHER })
-        changed(id)
+        tutorialsChanged(id)
     }
 
     /** Starts (or joins) a full sync in the background. Safe to call repeatedly. */

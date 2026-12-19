@@ -269,3 +269,12 @@ fun SearchAndViews(query: String, onQuery: (String) -> Unit, views: @Composable 
         Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen)) { views(Modifier.weight(1f)) }
     }
 }
+
+/**
+ * A drill-down page's top bar that slides away as [list] scrolls down and comes back on any
+ * scroll up, but stays put when the list is too short to scroll (a drag there moves nothing).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun listScrollBehavior(list: androidx.compose.foundation.lazy.LazyListState): TopAppBarScrollBehavior =
+    TopAppBarDefaults.enterAlwaysScrollBehavior(canScroll = { list.canScrollForward || list.canScrollBackward })

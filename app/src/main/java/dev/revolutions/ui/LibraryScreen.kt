@@ -107,6 +107,9 @@ fun HomeScreen(
     val status by repo.status.collectAsState()
     var refreshing by remember { mutableStateOf(false) }
     val channels by repo.channelSummaries.collectAsState(initial = null)
+    // Lists kept for the session start again when the channels change (or on signing out).
+    val channelIds = channels?.map { it.channel.id }?.toSet()
+    LaunchedEffect(channelIds) { channelIds?.let(BrowseCache::libraryIs) }
 
     fun refresh() {
         scope.launch {
@@ -136,14 +139,16 @@ fun HomeScreen(
     }
 
     val landscape = isLandscape()
-    // Hide on scroll: a list scrolled down by more than a few pixels slides the bars away; any
-    // scroll up brings them back. Never during the tour, which points at them.
+    // Hide on scroll: a list that scrolls down by more than a few pixels slides the bars away;
+    // any scroll up, or a pull down at the top, brings them back. Only what the list really
+    // scrolled counts, so a drag on a list too short to scroll leaves the bars alone. Never
+    // during the tour, which points at them.
     var barsHidden by remember { mutableStateOf(false) }
     val hideOnScroll = remember {
         object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < -HIDE_SCROLL_PX) barsHidden = true
-                else if (available.y > HIDE_SCROLL_PX) barsHidden = false
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (consumed.y < -HIDE_SCROLL_PX) barsHidden = true
+                else if (consumed.y > HIDE_SCROLL_PX || available.y > HIDE_SCROLL_PX) barsHidden = false
                 return Offset.Zero
             }
         }
@@ -336,7 +341,7 @@ fun HomeRefreshBox(refreshing: Boolean, onRefresh: () -> Unit, content: @Composa
 /** How far one scroll step must move before the bars hide or come back, so a jitter doesn't. */
 private const val HIDE_SCROLL_PX = 4f
 
-private enum class TricksView(val label: String) { Videos("Videos"), ByTrick("Tricks"), Elements("Elements") }
+internal enum class TricksView(val label: String) { Videos("Videos"), ByTrick("Tricks"), Elements("Elements") }
 
 /** Tutorials from every channel: as a list of videos, grouped by trick, or by element. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -350,6 +355,7 @@ private fun TricksTab(
     onOpenTrick: (String) -> Unit,
     onOpenElement: (String) -> Unit,
 ) {
+    repo.server?.let { return ServerTricksTab(repo, it.browse, refreshing, onRefresh, onOpen, onOpenLoop, onOpenTrick, onOpenElement) }
     val scope = rememberCoroutineScope()
     val index by repo.trickIndex.collectAsState()
     val elements by repo.elementIndex.collectAsState()
@@ -596,7 +602,7 @@ internal fun VideoRow(
 
 /** "Pick up where you left off": saved loops and partly watched videos that have loops. */
 @Composable
-private fun RecentRow(items: List<RecentItem>, onOpen: (String) -> Unit, onOpenLoop: (String, Long) -> Unit) {
+internal fun RecentRow(items: List<RecentItem>, onOpen: (String) -> Unit, onOpenLoop: (String, Long) -> Unit) {
     Column(Modifier.padding(bottom = 8.dp)) {
         SectionHeader("Pick up where you left off", Modifier.padding(top = 0.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = Dimens.screen), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
