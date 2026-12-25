@@ -76,6 +76,13 @@ class LoopController {
     var defaultSpeed: Speed? = null
     /** From Settings: how many frames the frame buttons move. */
     var frameStep = DEFAULT_FRAME_STEP
+    /** From Settings: starting a loop mutes the video until Revolution ends. */
+    var muteLoops = false
+    /** Muted with the mute button; the player remembers it across videos. */
+    var userMuted by mutableStateOf(false)
+    /** Set by [muteLoops] while a loop is on: true, or false once the user turns the sound back on. */
+    private var loopMuted by mutableStateOf<Boolean?>(null)
+    val muted get() = loopMuted ?: userMuted
     /**
      * Frame by frame, the speed below 0.25×. YouTube's player stays paused and the app moves it
      * one frame at a time: on its own once a second while "playing" ([frameAuto]), or by
@@ -109,6 +116,27 @@ class LoopController {
             player?.seekTo(start)
         }
     }
+
+    /**
+     * The mute button. While a loop has muted the video it only changes this loop, so the sound
+     * comes back after it; turning the sound on also ends an earlier mute.
+     */
+    fun toggleMute() {
+        val mute = !muted
+        changeMute {
+            if (loopMuted != null) loopMuted = mute
+            if (loopMuted == null || !mute) userMuted = mute
+        }
+    }
+
+    private fun changeMute(change: () -> Unit) {
+        val before = muted
+        change()
+        if (muted != before) applyMute()
+    }
+
+    /** Puts the player in step with [muted]. */
+    fun applyMute() { if (muted) player?.mute() else player?.unMute() }
 
     fun togglePlay() { if (isPlaying) pause() else play() }
 
@@ -204,6 +232,7 @@ class LoopController {
         step = RevolutionStep.Off
         speedBefore?.let { if (it != speed) setSpeed(it) }
         speedBefore = null
+        changeMute { loopMuted = null }
     }
 
     fun start() {
@@ -244,6 +273,8 @@ class LoopController {
         setSpeed(s)
         pickingSpeed = false
         step = RevolutionStep.Looping
+        // Only as the loop starts: sound turned back on stays on when the speed changes.
+        if (muteLoops && loopMuted == null) changeMute { loopMuted = true }
         replayFromA()
     }
 
@@ -266,7 +297,7 @@ class LoopController {
         pickingSpeed = false
         step = when (step) {
             RevolutionStep.SetB -> { a = null; RevolutionStep.SetA }
-            RevolutionStep.Speed -> { b = null; play(); RevolutionStep.SetB }
+            RevolutionStep.Speed -> { b = null; changeMute { loopMuted = null }; play(); RevolutionStep.SetB }
             RevolutionStep.Looping -> { pause(); pickingSpeed = true; RevolutionStep.Speed }
             else -> { leaveRevolution(); RevolutionStep.Off }
         }

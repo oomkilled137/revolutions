@@ -190,6 +190,53 @@ class LoopControllerTest {
         assertFalse(c.frameMode)
     }
 
+    private val section = SegmentEntity(id = 3, videoId = "v", label = "x", startSec = 5f, endSec = 7f, source = "user")
+
+    @Test fun loopsKeepTheSoundUnlessTheSettingIsOn() {
+        assertFalse(looping(Speed.X1).muted)
+    }
+
+    @Test fun muteLoopsMutesOnceTheLoopStartsUntilStop() {
+        val c = LoopController().apply { duration = 60f; time = 10f; defaultSpeed = Speed.X1; muteLoops = true }
+        c.start(); c.setA(); c.time = 12f
+        assertFalse("still setting it up", c.muted)
+        c.setB()
+        assertTrue(c.muted)
+        c.stop()
+        assertFalse(c.muted)
+    }
+
+    @Test fun goingBackToSetBBringsTheSoundBack() {
+        val c = LoopController().apply { duration = 60f; muteLoops = true }
+        c.playSavedLoop(section, Speed.X1)
+        c.back()
+        assertTrue(c.muted)
+        c.back()
+        assertEquals(RevolutionStep.SetB, c.step)
+        assertFalse(c.muted)
+    }
+
+    @Test fun soundTurnedOnDuringALoopStaysOnUntilTheNextLoop() {
+        val c = LoopController().apply { duration = 60f; muteLoops = true }
+        c.playSavedLoop(section, Speed.X1)
+        c.toggleMute()
+        c.back(); c.pickSpeed(Speed.X0_5)
+        assertEquals(RevolutionStep.Looping, c.step)
+        assertFalse(c.muted)
+        c.stop()
+        c.playSavedLoop(section, Speed.X1)
+        assertTrue(c.muted)
+    }
+
+    @Test fun mutedWithTheButtonStaysMutedAfterTheLoop() {
+        val c = LoopController().apply { duration = 60f; muteLoops = true }
+        c.toggleMute()
+        c.playSavedLoop(section, Speed.X1)
+        c.stop()
+        assertTrue(c.muted)
+        assertTrue(c.userMuted)
+    }
+
     @Test fun cancelAndSavedLoopsAlsoRestoreTheSpeed() {
         val c = LoopController().apply { duration = 60f; time = 10f }
         c.start(); c.back() // Cancel at Set A

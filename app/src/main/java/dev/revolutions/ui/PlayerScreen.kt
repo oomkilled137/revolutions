@@ -83,11 +83,14 @@ fun PlayerScreen(
     onOpenVideo: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val ctrl = remember { LoopController() }
+    val context = LocalContext.current
+    // The mute button's choice is remembered across videos.
+    val ctrl = remember {
+        LoopController().apply { userMuted = context.getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_MUTED, false) }
+    }
     var video by remember { mutableStateOf<VideoEntity?>(null) }
     val segments by remember(videoId) { repo.segments(videoId) }.collectAsState(initial = emptyList())
     var showSave by remember { mutableStateOf(false) }
-    val context = LocalContext.current
     var hideOverlay by remember { mutableStateOf(YouTubeOverlayHack.isEnabled(context)) }
     var mirror by remember { mutableStateOf(context.getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_MIRROR, false)) }
     var showMirrorNotice by remember { mutableStateOf(false) }
@@ -154,6 +157,7 @@ fun PlayerScreen(
     val settings = LocalSettings.current
     ctrl.defaultSpeed = settings?.defaultSpeed
     ctrl.frameStep = settings?.frameStep ?: DEFAULT_FRAME_STEP
+    ctrl.muteLoops = settings?.muteLoops == true
     LaunchedEffect(Unit) { tutorial?.onPlayerShown() }
     LaunchedEffect(ctrl.step) { tutorial?.onRevolutionStep(ctrl.step) }
     val tourStep = tutorial?.step
@@ -277,8 +281,14 @@ fun PlayerScreen(
                 playing = ctrl.isPlaying,
                 onTogglePlay = ctrl::togglePlay,
                 frameStep = ctrl.frameStep,
-                speedLabel = ctrl.speed.label,
+                // Short, so the corner buttons fit beside each other on a narrow phone.
+                speedLabel = if (ctrl.speed == Speed.Frames) "Frames" else ctrl.speed.label,
                 onSpeed = ctrl::openSpeedPicker,
+                muted = ctrl.muted,
+                onToggleMute = {
+                    ctrl.toggleMute()
+                    context.getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_MUTED, ctrl.userMuted) }
+                },
                 rotationLocked = rotationLocked,
                 onToggleRotationLock = {
                     rotationLocked = !rotationLocked
@@ -380,6 +390,7 @@ private fun YouTubePlayer(videoId: String, ctrl: LoopController, hideOverlay: Bo
             val listener = object : AbstractYouTubePlayerListener() {
                 override fun onReady(youTubePlayer: YouTubePlayer) {
                     ctrl.player = youTubePlayer
+                    ctrl.applyMute()
                     youTubePlayer.loadVideo(videoId, ctrl.time)
                     youTubePlayer.setPlaybackRate(ctrl.rate)
                 }
@@ -419,6 +430,7 @@ private val PLAY_SIZE = 72.dp
 private const val PLAYER_PREFS = "player"
 private const val KEY_MIRROR = "mirror_video"
 private const val KEY_ROTATION_LOCKED = "rotation_locked"
+private const val KEY_MUTED = "muted"
 private const val KEY_MIRROR_NOTICE_SEEN = "mirror_notice_seen"
 
 
@@ -492,6 +504,9 @@ private fun SheetPlayer(
     /** The current speed, for the button over the top right of the video that opens the picker. */
     speedLabel: String,
     onSpeed: () -> Unit,
+    /** The mute button, in the top right corner: the one control that never hides. */
+    muted: Boolean,
+    onToggleMute: () -> Unit,
     /** The screen stays as it is when the phone turns; toggled by the button beside speed. */
     rotationLocked: Boolean,
     onToggleRotationLock: () -> Unit,
@@ -749,31 +764,38 @@ private fun SheetPlayer(
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = 0.8f), contentColor = Color.White),
                     ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 }
-                AnimatedVisibility(
-                    centerVisible || controlsVisible, enter = fadeIn(), exit = fadeOut(tween(FADE_MS)),
-                    modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
+                Row(
+                    Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FilledIconButton(
-                            onClick = { onToggleFavorite(); wake() },
-                            modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = Color.Black.copy(alpha = 0.75f),
-                                contentColor = if (favorite) MaterialTheme.colorScheme.primary else Color.White,
-                            ),
-                        ) {
-                            Icon(
-                                if (favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
-                                if (favorite) "Remove from favorites" else "Add to favorites",
+                    AnimatedVisibility(
+                        centerVisible || controlsVisible, enter = fadeIn(), exit = fadeOut(tween(FADE_MS)),
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FilledIconButton(
+                                onClick = { onToggleFavorite(); wake() },
+                                modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = Color.Black.copy(alpha = 0.75f),
+                                    contentColor = if (favorite) MaterialTheme.colorScheme.primary else Color.White,
+                                ),
+                            ) {
+                                Icon(
+                                    if (favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                                    if (favorite) "Remove from favorites" else "Add to favorites",
+                                )
+                            }
+                            RotationLockButton(rotationLocked, onClick = { onToggleRotationLock(); wake() }, modifier = Modifier.tutorialTarget(TutorialStep.RotationLock))
+                            SpeedButton(
+                                speedLabel,
+                                onClick = { onSpeed(); wake() },
+                                modifier = Modifier.tutorialTarget(TutorialStep.ChangeSpeed),
                             )
                         }
-                        RotationLockButton(rotationLocked, onClick = { onToggleRotationLock(); wake() }, modifier = Modifier.tutorialTarget(TutorialStep.RotationLock))
-                        SpeedButton(
-                            speedLabel,
-                            onClick = { onSpeed(); wake() },
-                            modifier = Modifier.tutorialTarget(TutorialStep.ChangeSpeed),
-                        )
                     }
+                    // Never hides, only dims with the rest. While they're hidden it doesn't bring them back.
+                    val muteAlpha by animateFloatAsState(if (centerVisible || controlsVisible) 1f else 0.6f, tween(FADE_MS), label = "muteAlpha")
+                    MuteButton(muted, onClick = { onToggleMute(); if (!faded) wake() }, modifier = Modifier.alpha(muteAlpha))
                 }
             }
         }

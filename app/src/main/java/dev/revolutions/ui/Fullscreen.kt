@@ -5,6 +5,8 @@ import android.content.pm.ActivityInfo
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -314,6 +316,18 @@ fun RotationLockButton(locked: Boolean, onClick: () -> Unit, modifier: Modifier 
             if (locked) Icons.Default.ScreenLockRotation else Icons.Default.ScreenRotation,
             if (locked) "Rotation locked. Tap to follow the phone's rotation" else "Follows the phone's rotation. Tap to lock",
         )
+    }
+}
+
+/** Mutes the video, in the top right corner. It stays when the other controls hide. */
+@Composable
+fun MuteButton(muted: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    FilledIconButton(
+        onClick = onClick,
+        modifier = modifier.border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = 0.75f), contentColor = Color.White),
+    ) {
+        Icon(if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, if (muted) "Unmute" else "Mute")
     }
 }
 
