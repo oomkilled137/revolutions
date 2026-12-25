@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -34,6 +35,10 @@ class Settings(private val prefs: SharedPreferences) {
 
     /** How many frames the frame buttons beside play/pause move. */
     var frameStep by mutableIntStateOf(prefs.getInt(KEY_FRAME_STEP, DEFAULT_FRAME_STEP))
+        private set
+
+    /** Starting a loop mutes the video; the sound comes back when it stops. */
+    var muteLoops by mutableStateOf(prefs.getBoolean(KEY_MUTE_LOOPS, false))
         private set
 
     /** Elements (#13) whose tricks and videos the lists leave out; see HideElementsChip. */
@@ -75,11 +80,18 @@ class Settings(private val prefs: SharedPreferences) {
         if (!fromSync) onChange?.invoke("frame_step", frames.toString())
     }
 
+    fun updateMuteLoops(on: Boolean, fromSync: Boolean = false) {
+        muteLoops = on
+        prefs.edit { putBoolean(KEY_MUTE_LOOPS, on) }
+        if (!fromSync) onChange?.invoke("mute_loops", "true".takeIf { on })
+    }
+
     /** The synced settings as the server keeps them; null values are the defaults. */
     fun synced(): Map<String, String?> = mapOf(
         "theme" to theme.name.takeIf { theme != ThemeMode.System },
         "default_speed" to defaultSpeed?.key,
         "frame_step" to frameStep.takeIf { it != DEFAULT_FRAME_STEP }?.toString(),
+        "mute_loops" to "true".takeIf { muteLoops },
     )
 
     /** A setting changed on another device. Unknown keys (web-only ones) are ignored. */
@@ -88,6 +100,7 @@ class Settings(private val prefs: SharedPreferences) {
             "theme" -> updateTheme(ThemeMode.entries.firstOrNull { it.name == value } ?: ThemeMode.System, fromSync = true)
             "default_speed" -> updateDefaultSpeed(Speed.fromKey(value), fromSync = true)
             "frame_step" -> updateFrameStep(value?.toIntOrNull() ?: DEFAULT_FRAME_STEP, fromSync = true)
+            "mute_loops" -> updateMuteLoops(value == "true", fromSync = true)
         }
     }
 
@@ -95,6 +108,7 @@ class Settings(private val prefs: SharedPreferences) {
         const val KEY_THEME = "theme"
         const val KEY_RATE = "default_loop_rate"
         const val KEY_FRAME_STEP = "frame_step"
+        const val KEY_MUTE_LOOPS = "mute_loops"
         const val KEY_HIDDEN_ELEMENTS = "hidden_elements"
     }
 }
@@ -162,6 +176,13 @@ fun SettingsTab(
                 RadioRow(label, selected = settings.defaultSpeed == speed) { settings.updateDefaultSpeed(speed) }
             }
         }
+
+        ListItem(
+            headlineContent = { Text("Mute while looping") },
+            supportingContent = { Text("The sound comes back when you stop the loop.") },
+            trailingContent = { Switch(settings.muteLoops, onCheckedChange = null) },
+            modifier = Modifier.toggleable(settings.muteLoops, role = Role.Switch, onValueChange = { settings.updateMuteLoops(it) }),
+        )
 
         SettingLabel(
             "Frame buttons step",
